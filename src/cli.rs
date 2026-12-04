@@ -1,0 +1,250 @@
+//! Command-line interface definition and validated runtime configuration.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use clap::{Parser, ValueEnum};
+use regex::Regex;
+use url::Url;
+
+use crate::error::{AppError, AppResult};
+
+/// Default Joomla URL exclusion patterns applied unless `--no-default-excludes` is set.
+pub const DEFAULT_JOOMLA_EXCLUDES: &[&str] = &[
+    r"(?i)^/administrator(?:/|$)",
+    r"(?i)^/component(?:/|$)",
+    r"(?i)(?:[?&])tmpl=component(?:&|$)",
+    r"(?i)(?:[?&])format=(?:feed|raw|json|pdf)(?:&|$)",
+    r"(?i)(?:[?&])print=1(?:&|$)",
+    r"(?i)(?:[?&])type=(?:rss|atom)(?:&|$)",
+    r"(?i)^/index\.php/component(?:/|$)",
+];
+
+/// How rewritten internal links and asset paths should be formatted in output HTML/CSS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum LinkMode {
+    /// Root-relative paths starting with `/` (e.g. `/servizi/consulenza/`).
+    RootRelative,
+    /// Relative paths calculated from the current document (e.g. `../assets/app.css`).
+    Relative,
+}
+
+/// CLI arguments for `joomla2static`.
+#[derive(Debug, Clone, Parser)]
+#[command(
+    name = "joomla2static",
+    version,
+    about = "Crawl a Joomla website and rebuild it locally as a pure static site"
+)]
+pub struct CliArgs {
+    /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report"])]
+    pub url: Option<String>,
+
+    /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
+    #[arg(long, value_name = "JSON_PATH")]
+    pub render_report: Option<PathBuf>,
+
+    /// Start a local static preview web server for `--output` instead of crawling.
+    #[arg(long, default_value_t = false)]
+    pub serve: bool,
+
+    /// Port used by the local preview web server when `--serve` is enabled.
+    #[arg(long, default_value_t = 8080)]
+    pub port: u16,
+
+    /// Optional sitemap.xml URL used to seed the crawl queue.
+    #[arg(short, long)]
+    pub sitemap: Option<String>,
+
+    /// Local output directory where the static site will be written.
+    #[arg(short, long, default_value = "./dist")]
+    pub output: PathBuf,
+
+    /// Maximum number of concurrent HTTP requests.
+    #[arg(short, long, default_value_t = 4)]
+    pub concurrency: usize,
+
+    /// Regex pattern(s) for URLs to exclude (matched against path and query). Can be repeated.
+    #[arg(short, long = "exclude")]
+    pub excludes: Vec<String>,
+
+    /// Disable the built-in Joomla exclusion preset (/administrator/, /component/, tmpl=component, etc.).
+    #[arg(long, default_value_t = false)]
+    pub no_default_excludes: bool,
+
+    /// Link rewriting style for HTML and CSS outputs.
+    #[arg(long, value_enum, default_value_t = LinkMode::RootRelative)]
+    pub link_mode: LinkMode,
+
+    /// Per-request HTTP timeout in seconds.
+    #[arg(long, default_value_t = 30)]
+    pub timeout: u64,
+
+    /// Custom User-Agent header sent with HTTP requests.
+    #[arg(long, default_value = concat!("joomla2static/", env!("CARGO_PKG_VERSION")))]
+    pub user_agent: String,
+
+    /// Optional polite delay in milliseconds between HTTP requests.
+    #[arg(long, default_value_t = 0)]
+    pub delay_ms: u64,
+
+    /// Optional maximum number of HTML pages to crawl (useful for testing).
+    #[arg(long)]
+    pub max_pages: Option<usize>,
+
+    /// Path where the JSON migration report will be written (default: `<output>/migration-report.json`).
+    #[arg(long)]
+    pub report: Option<PathBuf>,
+
+    /// Disable writing the JSON migration report file.
+    #[arg(long, default_value_t = false)]
+    pub no_report: bool,
+
+    /// Disable the interactive terminal progress bar.
+    #[arg(long, default_value_t = false)]
+    pub no_progress: bool,
+
+    /// Enable verbose debug logging.
+    #[arg(short, long, default_value_t = false)]
+    pub verbose: bool,
+}
+
+/// Validated runtime configuration derived from [`CliArgs`].
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub start_url: Url,
+    pub sitemap_url: Option<Url>,
+    pub output_dir: PathBuf,
+    pub concurrency: usize,
+    pub exclude_patterns: Vec<Regex>,
+    pub link_mode: LinkMode,
+    pub timeout: Duration,
+    pub user_agent: String,
+    pub delay: Duration,
+    pub max_pages: Option<usize>,
+    pub report_path: Option<PathBuf>,
+    pub show_progress: bool,
+}
+
+impl Config {
+    /// Parses and validates an HTTP(S) URL string.
+    fn parse_http_url(raw: &str) -> AppResult<Url> {
+        let parsed = Url::parse(raw).map_err(|source| AppError::InvalidUrl {
+            input: raw.to_string(),
+            source,
+        })?;
+
+        match parsed.scheme() {
+            "http" | "https" => {}
+            scheme => {
+                return Err(AppError::UnsupportedScheme {
+                    url: raw.to_string(),
+                    scheme: scheme.to_string(),
+                });
+            }
+        }
+
+        if parsed.host_str().is_none() {
+            return Err(AppError::MissingHost {
+                url: raw.to_string(),
+            });
+        }
+
+        Ok(parsed)
+    }
+
+    /// Compiles default (if enabled) and user-provided exclusion regexes.
+    pub fn compile_excludes(
+        user_patterns: &[String],
+        include_defaults: bool,
+    ) -> AppResult<Vec<Regex>> {
+        let mut compiled = Vec::new();
+
+        if include_defaults {
+            for &pattern in DEFAULT_JOOMLA_EXCLUDES {
+                let re = Regex::new(pattern).map_err(|source| AppError::InvalidExcludePattern {
+                    pattern: pattern.to_string(),
+                    source,
+                })?;
+                compiled.push(re);
+            }
+        }
+
+        for pattern in user_patterns {
+            let re = Regex::new(pattern).map_err(|source| AppError::InvalidExcludePattern {
+                pattern: pattern.clone(),
+                source,
+            })?;
+            compiled.push(re);
+        }
+
+        Ok(compiled)
+    }
+
+    /// Builds a minimal configuration for programmatic usage and integration tests.
+    pub fn new(start_url: Url, output_dir: PathBuf) -> AppResult<Self> {
+        let exclude_patterns = Self::compile_excludes(&[], true)?;
+        let report_path = Some(output_dir.join("migration-report.json"));
+        Ok(Self {
+            start_url,
+            sitemap_url: None,
+            output_dir,
+            concurrency: 4,
+            exclude_patterns,
+            link_mode: LinkMode::RootRelative,
+            timeout: Duration::from_secs(30),
+            user_agent: concat!("joomla2static/", env!("CARGO_PKG_VERSION")).to_string(),
+            delay: Duration::from_millis(0),
+            max_pages: None,
+            report_path,
+            show_progress: false,
+        })
+    }
+}
+
+impl TryFrom<CliArgs> for Config {
+    type Error = AppError;
+
+    fn try_from(args: CliArgs) -> AppResult<Self> {
+        if args.concurrency == 0 {
+            return Err(AppError::InvalidConcurrency {
+                value: args.concurrency,
+            });
+        }
+
+        let raw_url = args.url.as_deref().ok_or(AppError::MissingUrl)?;
+        let start_url = Self::parse_http_url(raw_url)?;
+        let sitemap_url = match args.sitemap.as_deref() {
+            Some(raw) => Some(Self::parse_http_url(raw)?),
+            None => None,
+        };
+
+        let exclude_patterns =
+            Self::compile_excludes(&args.excludes, !args.no_default_excludes)?;
+
+        let report_path = if args.no_report {
+            None
+        } else {
+            Some(
+                args.report
+                    .unwrap_or_else(|| args.output.join("migration-report.json")),
+            )
+        };
+
+        Ok(Self {
+            start_url,
+            sitemap_url,
+            output_dir: args.output,
+            concurrency: args.concurrency,
+            exclude_patterns,
+            link_mode: args.link_mode,
+            timeout: Duration::from_secs(args.timeout.max(1)),
+            user_agent: args.user_agent,
+            delay: Duration::from_millis(args.delay_ms),
+            max_pages: args.max_pages,
+            report_path,
+            show_progress: !args.no_progress,
+        })
+    }
+}

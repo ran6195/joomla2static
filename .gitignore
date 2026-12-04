@@ -1,0 +1,7 @@
+/target
+/dist
+/dist-*
+/mangius
+/aranpalermo
+*.log
+.DS_Store
