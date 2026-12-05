@@ -3,5 +3,9 @@
 /dist-*
 /mangius
 /aranpalermo
+/arredobagnomira
+/interlinea
+/mafel
+/zipmec
 *.log
 .DS_Store

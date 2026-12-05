@@ -1,0 +1,1531 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>joomla2static — Guida Utente &amp; Generatore Comandi</title>
+<style>
+:root {
+  --bg: #f6f8fa;
+  --surface: #ffffff;
+  --surface-alt: #f0f3f6;
+  --border: #d8dee4;
+  --text: #1f2328;
+  --muted: #59636e;
+  --accent: #0969da;
+  --accent-hover: #0550ae;
+  --accent-soft: #ddf4ff;
+  --ok-bg: #dafbe1;
+  --ok-fg: #116329;
+  --warn-bg: #fff8c5;
+  --warn-fg: #7d4e00;
+  --code-bg: #0f172a;
+  --code-fg: #e2e8f0;
+  --code-flag: #7dd3fc;
+  --code-val: #86efac;
+  --code-bin: #fcd34d;
+  --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 14px rgba(15, 23, 42, 0.04);
+  --radius: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-alt: #1f2630;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-hover: #79c0ff;
+    --accent-soft: #12263f;
+    --ok-bg: #123320;
+    --ok-fg: #56d364;
+    --warn-bg: #3b2e0a;
+    --warn-fg: #e3b341;
+    --code-bg: #090d13;
+    --code-fg: #e6edf3;
+    --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-alt: #1f2630;
+  --border: #30363d;
+  --text: #e6edf3;
+  --muted: #8b949e;
+  --accent: #58a6ff;
+  --accent-hover: #79c0ff;
+  --accent-soft: #12263f;
+  --ok-bg: #123320;
+  --ok-fg: #56d364;
+  --warn-bg: #3b2e0a;
+  --warn-fg: #e3b341;
+  --code-bg: #090d13;
+  --code-fg: #e6edf3;
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.container {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 1.5rem 1.15rem 4rem;
+}
+
+/* Header */
+header.hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.5rem 1.75rem;
+  box-shadow: var(--shadow);
+  margin-bottom: 1.5rem;
+}
+.hero-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+.hero h1 {
+  margin: 0 0 0.35rem;
+  font-size: 1.65rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.hero p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 72ch;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.badge-ok { background: var(--ok-bg); color: var(--ok-fg); }
+.badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+
+.nav-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.nav-pills a {
+  text-decoration: none;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  padding: 0.32rem 0.75rem;
+  border-radius: 999px;
+  transition: border-color 0.15s, color 0.15s;
+}
+.nav-pills a:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.42rem 0.75rem;
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.icon-btn:hover { border-color: var(--accent); }
+
+/* Cards & Sections */
+section.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.5rem 1.75rem;
+  box-shadow: var(--shadow);
+  margin-bottom: 1.5rem;
+}
+section.card h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.3rem;
+}
+.section-sub {
+  margin: 0 0 1.25rem;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+/* Builder Layout */
+.builder-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+@media (max-width: 920px) {
+  .builder-layout { grid-template-columns: 1fr; }
+}
+
+/* Mode tabs */
+.mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 1.15rem;
+}
+@media (max-width: 680px) {
+  .mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.mode-tab {
+  text-align: left;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.mode-tab strong {
+  display: block;
+  font-size: 0.88rem;
+}
+.mode-tab span {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-top: 0.15rem;
+}
+.mode-tab[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.mode-tab[aria-selected="true"] strong { color: var(--accent); }
+
+/* Presets */
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 1.1rem;
+}
+.presets-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 0.2rem;
+}
+.preset-btn {
+  font-size: 0.8rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+.preset-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Form controls */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem 1rem;
+}
+@media (max-width: 600px) {
+  .form-grid { grid-template-columns: 1fr; }
+}
+.field { display: flex; flex-direction: column; gap: 0.3rem; }
+.field.full { grid-column: 1 / -1; }
+.field label {
+  font-size: 0.86rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.field .hint {
+  font-size: 0.79rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+input[type="text"],
+input[type="url"],
+input[type="number"],
+select,
+textarea {
+  width: 100%;
+  padding: 0.52rem 0.72rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+  resize: vertical;
+  min-height: 74px;
+}
+input:focus, select:focus, textarea:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.25rem;
+}
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.62rem 0.78rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+  cursor: pointer;
+}
+.check-item:hover { border-color: var(--accent); }
+.check-item input[type="checkbox"] {
+  margin-top: 0.22rem;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.check-item .check-title {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.check-item .check-desc {
+  display: block;
+  font-size: 0.79rem;
+  color: var(--muted);
+  margin-top: 0.1rem;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.2rem;
+}
+.chip-add {
+  font-size: 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+  border: 1px dashed var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  cursor: pointer;
+}
+.chip-add:hover { border-color: var(--accent); color: var(--accent); }
+
+details.advanced {
+  margin-top: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  background: var(--surface-alt);
+}
+details.advanced summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+details.advanced[open] summary { margin-bottom: 0.85rem; }
+
+/* Output Sticky Panel */
+.output-panel {
+  position: sticky;
+  top: 1rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.15rem;
+}
+.output-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.output-toolbar select {
+  width: auto;
+  font-size: 0.8rem;
+  padding: 0.32rem 0.55rem;
+}
+.toggle-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.toggle-inline input { accent-color: var(--accent); }
+
+.cmd-box {
+  background: var(--code-bg);
+  color: var(--code-fg);
+  border-radius: 10px;
+  padding: 1rem 1.05rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.84rem;
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0 0 0.85rem;
+  border: 1px solid rgba(255,255,255,0.08);
+}
+.tok-bin { color: var(--code-bin); font-weight: 600; }
+.tok-flag { color: var(--code-flag); }
+.tok-val { color: var(--code-val); }
+
+.output-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 1rem;
+}
+.btn-primary {
+  flex: 1 1 160px;
+  padding: 0.58rem 0.95rem;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-secondary {
+  padding: 0.58rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.btn-secondary:hover { border-color: var(--accent); }
+
+.validation-msg {
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: 0.82rem;
+  margin-bottom: 0.85rem;
+  display: none;
+}
+.validation-msg.visible { display: block; }
+
+.explain-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0.85rem 1rem;
+}
+.explain-box h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.88rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.explain-box ul {
+  margin: 0;
+  padding-left: 1.15rem;
+  font-size: 0.85rem;
+}
+.explain-box li { margin-bottom: 0.32rem; }
+.explain-box li:last-child { margin-bottom: 0; }
+
+/* Feature Grid & Workflow */
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 1rem;
+}
+.feature-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.05rem 1.15rem;
+}
+.feature-card h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.feature-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.steps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+}
+.step-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem 1.1rem;
+}
+.step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.86rem;
+  margin-bottom: 0.55rem;
+}
+.step-card h3 { margin: 0 0 0.35rem; font-size: 0.98rem; }
+.step-card p { margin: 0; font-size: 0.86rem; color: var(--muted); }
+
+/* Reference Table */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.87rem;
+}
+th, td {
+  text-align: left;
+  padding: 0.62rem 0.85rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+thead th {
+  background: var(--surface-alt);
+  font-weight: 600;
+  white-space: nowrap;
+}
+tbody tr:last-child td { border-bottom: none; }
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.84em;
+  background: var(--surface-alt);
+  padding: 0.1rem 0.35rem;
+  border-radius: 5px;
+}
+
+/* FAQ */
+.faq-list { display: flex; flex-direction: column; gap: 0.65rem; }
+.faq-list details {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0.75rem 1rem;
+  background: var(--bg);
+}
+.faq-list summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.94rem;
+}
+.faq-list p {
+  margin: 0.55rem 0 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.hidden { display: none !important; }
+
+footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin-top: 2rem;
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header class="hero">
+    <div class="hero-top">
+      <div>
+        <h1>joomla2static <span class="badge">v0.1.1</span> <span class="badge badge-ok">Guida Utente</span></h1>
+        <p>Converti un sito Joomla in un sito statico puro (HTML, CSS, JS, immagini e font), pronto per qualsiasi hosting statico senza PHP né database. Usa il generatore qui sotto per costruire subito il comando esatto per le tue esigenze.</p>
+      </div>
+      <button type="button" class="icon-btn" id="themeToggle" title="Cambia tema chiaro/scuro">
+        <span id="themeIcon">🌗</span> <span id="themeLabel">Tema</span>
+      </button>
+    </div>
+    <nav class="nav-pills" aria-label="Indice della guida">
+      <a href="#generatore">Generatore comando</a>
+      <a href="#workflow">Flusso consigliato</a>
+      <a href="#funzionalita">Tutte le funzionalità</a>
+      <a href="#riferimento">Tabella opzioni CLI</a>
+      <a href="#faq">Domande frequenti</a>
+    </nav>
+  </header>
+
+  <!-- GENERATORE INTERATTIVO -->
+  <section class="card" id="generatore">
+    <h2>Generatore di riga di comando</h2>
+    <p class="section-sub">Scegli l'operazione, inserisci l'URL o la cartella e attiva le opzioni che ti servono: il comando si aggiorna in tempo reale.</p>
+
+    <div class="mode-tabs" role="tablist" aria-label="Modalità operative">
+      <button type="button" class="mode-tab" role="tab" data-mode="crawl" aria-selected="true">
+        <strong>1. Copia sito</strong>
+        <span>Scarica e converte in statico</span>
+      </button>
+      <button type="button" class="mode-tab" role="tab" data-mode="checkfix" aria-selected="false">
+        <strong>2. Verifica / Ripara</strong>
+        <span>Controlla 404 e sistema redirect</span>
+      </button>
+      <button type="button" class="mode-tab" role="tab" data-mode="serve" aria-selected="false">
+        <strong>3. Anteprima locale</strong>
+        <span>Server HTTP integrato</span>
+      </button>
+      <button type="button" class="mode-tab" role="tab" data-mode="report" aria-selected="false">
+        <strong>4. Report HTML</strong>
+        <span>Rigenera da JSON esistente</span>
+      </button>
+    </div>
+
+    <div class="builder-layout">
+      <!-- COLONNA SINISTRA: INPUT -->
+      <div>
+        <!-- PRESET (solo crawl) -->
+        <div class="presets" id="crawlPresets">
+          <span class="presets-label">Preset:</span>
+          <button type="button" class="preset-btn" data-preset="standard">Standard consigliato</button>
+          <button type="button" class="preset-btn" data-preset="polite">Server lento / prudente</button>
+          <button type="button" class="preset-btn" data-preset="portable">Portabile (link relativi)</button>
+          <button type="button" class="preset-btn" data-preset="quicktest">Test veloce (15 pagine)</button>
+        </div>
+
+        <!-- PANNELLO: CRAWL -->
+        <div id="panel-crawl">
+          <div class="form-grid">
+            <div class="field full">
+              <label for="siteUrl">URL del sito da copiare <span class="badge">Obbligatorio</span></label>
+              <input type="url" id="siteUrl" placeholder="https://www.esempio.it" value="https://www.esempio.it">
+              <span class="hint">Inserisci l'indirizzo completo (con <code>https://</code>). Le varianti con e senza <code>www.</code> vengono trattate come stesso sito.</span>
+            </div>
+
+            <div class="field">
+              <label for="outputDir">Cartella di destinazione (<code>--output</code>)</label>
+              <input type="text" id="outputDir" placeholder="./dist" value="./esempio">
+              <span class="hint">Dove verranno salvati tutti i file del sito statico e il report.</span>
+            </div>
+
+            <div class="field">
+              <label for="linkMode">Stile dei link (<code>--link-mode</code>)</label>
+              <select id="linkMode">
+                <option value="root-relative" selected>root-relative (default — /chi-siamo/)</option>
+                <option value="relative">relative (../chi-siamo/index.html)</option>
+              </select>
+              <span class="hint">Usa <strong>root-relative</strong> per hosting su dominio dedicato; <strong>relative</strong> se pubblichi in una sottocartella o apri file in locale.</span>
+            </div>
+
+            <div class="field full">
+              <label for="sitemapUrl">Sitemap XML (<code>--sitemap</code>, opzionale)</label>
+              <input type="url" id="sitemapUrl" placeholder="https://www.esempio.it/sitemap.xml">
+              <span class="hint">Consigliata: permette di scoprire e scaricare anche pagine orfane non linkate direttamente dal menu.</span>
+            </div>
+
+            <div class="field">
+              <label for="concurrency">Concorrenza (<code>--concurrency</code>)</label>
+              <input type="number" id="concurrency" min="1" max="32" value="4">
+              <span class="hint">Richieste parallele (default <code>4</code>). Abbassa a <code>2</code> su hosting condivisi lenti.</span>
+            </div>
+
+            <div class="field">
+              <label for="delayMs">Pausa tra richieste ms (<code>--delay-ms</code>)</label>
+              <input type="number" id="delayMs" min="0" max="10000" step="50" value="0">
+              <span class="hint">Es. <code>200</code> ms per non sovraccaricare il server PHP di origine.</span>
+            </div>
+          </div>
+
+          <div class="check-list" style="margin-top: 1rem;">
+            <label class="check-item">
+              <input type="checkbox" id="optCheckAfter" checked>
+              <span>
+                <span class="check-title">Verifica automatica finale (<code>--check</code>)</span>
+                <span class="check-desc">Al termine del download controlla offline tutti gli HTML e CSS per confermare che non ci siano link o asset 404.</span>
+              </span>
+            </label>
+
+            <label class="check-item">
+              <input type="checkbox" id="optNoStubs">
+              <span>
+                <span class="check-title">Non creare file stub di redirect (<code>--no-redirect-stubs</code>)</span>
+                <span class="check-desc">Di default il tool riscrive i link interni <em>e</em> crea file HTML di redirect sui vecchi URL (utili per Google/preferiti). Spunta questa voce se vuoi solo riscrivere i link senza file extra.</span>
+              </span>
+            </label>
+          </div>
+
+          <details class="advanced">
+            <summary>Opzioni avanzate (esclusioni, limiti test, timeout, report, log)</summary>
+            <div class="form-grid">
+              <div class="field">
+                <label for="maxPages">Limite pagine test (<code>--max-pages</code>)</label>
+                <input type="number" id="maxPages" min="1" placeholder="Nessun limite">
+                <span class="hint">Utile per una prova rapida prima del crawl completo.</span>
+              </div>
+
+              <div class="field">
+                <label for="timeoutSec">Timeout richiesta in secondi (<code>--timeout</code>)</label>
+                <input type="number" id="timeoutSec" min="1" max="300" value="30">
+                <span class="hint">Default <code>30</code> secondi per singola richiesta HTTP.</span>
+              </div>
+
+              <div class="field full">
+                <label for="excludesText">Pattern URL da escludere (<code>--exclude</code>, una regex per riga)</label>
+                <textarea id="excludesText" placeholder="Es:&#10;^/area-riservata&#10;[?&amp;]start="></textarea>
+                <span class="hint">Esclude URL il cui path/query corrisponde alla regex. Clicca un esempio per aggiungerlo:</span>
+                <div class="chip-row">
+                  <button type="button" class="chip-add" data-add-exclude="^/area-riservata">+ ^/area-riservata</button>
+                  <button type="button" class="chip-add" data-add-exclude="[?&]start=">+ [?&amp;]start= (paginazione)</button>
+                  <button type="button" class="chip-add" data-add-exclude="(?i)/search(?:/|$)">+ /search</button>
+                  <button type="button" class="chip-add" data-add-exclude="(?i)\?filter=">+ ?filter=</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="userAgent">User-Agent personalizzato (<code>--user-agent</code>)</label>
+                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.1">
+                <span class="hint">Lascia vuoto per il valore predefinito.</span>
+              </div>
+
+              <div class="field">
+                <label for="reportPath">Percorso report JSON (<code>--report</code>)</label>
+                <input type="text" id="reportPath" placeholder="Default: <output>/migration-report.json">
+                <span class="hint">Il report HTML verrà salvato accanto al JSON.</span>
+              </div>
+            </div>
+
+            <div class="check-list" style="margin-top: 0.75rem;">
+              <label class="check-item">
+                <input type="checkbox" id="optNoDefaultExcludes">
+                <span>
+                  <span class="check-title">Disattiva esclusioni Joomla predefinite (<code>--no-default-excludes</code>)</span>
+                  <span class="check-desc">Di default esclude <code>/administrator/</code>, <code>/component/</code>, <code>tmpl=component</code>, <code>print=1</code>, feed RSS/Atom e <code>format=raw|json|pdf</code>.</span>
+                </span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="optNoReport">
+                <span>
+                  <span class="check-title">Non generare report (<code>--no-report</code>)</span>
+                  <span class="check-desc">Disabilita la scrittura di <code>migration-report.json</code> e <code>migration-report.html</code>.</span>
+                </span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="optNoProgress">
+                <span>
+                  <span class="check-title">Nascondi barra di avanzamento (<code>--no-progress</code>)</span>
+                  <span class="check-desc">Utile in script automatici o quando reindirizzi l'output su file di log.</span>
+                </span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="optVerbose">
+                <span>
+                  <span class="check-title">Log dettagliati di debug (<code>--verbose</code>)</span>
+                  <span class="check-desc">Mostra ogni URL scaricato, redirect seguito e asset salvato.</span>
+                </span>
+              </label>
+            </div>
+          </details>
+        </div>
+
+        <!-- PANNELLO: CHECK / FIX REDIRECTS -->
+        <div id="panel-checkfix" class="hidden">
+          <div class="form-grid">
+            <div class="field full">
+              <label for="cfOutputDir">Cartella del sito già scaricato (<code>--output</code>)</label>
+              <input type="text" id="cfOutputDir" value="./dist" placeholder="./arredobagnomira">
+              <span class="hint">Cartella contenente i file statici e (per <code>--fix-redirects</code>) il file <code>migration-report.json</code>.</span>
+            </div>
+          </div>
+
+          <div class="check-list" style="margin-top: 0.9rem;">
+            <label class="check-item">
+              <input type="checkbox" id="cfDoFix" checked>
+              <span>
+                <span class="check-title">Ripara redirect interni (<code>--fix-redirects</code>)</span>
+                <span class="check-desc">Legge i redirect interni da <code>migration-report.json</code>, riscrive i link HTML verso la destinazione finale e crea gli stub sui vecchi URL.</span>
+              </span>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="cfDoCheck" checked>
+              <span>
+                <span class="check-title">Verifica link e asset locali (<code>--check</code>)</span>
+                <span class="check-desc">Controlla offline ogni link e risorsa locale negli HTML e CSS per individuare eventuali 404 rimasti.</span>
+              </span>
+            </label>
+            <label class="check-item" id="cfNoStubsWrap">
+              <input type="checkbox" id="cfNoStubs">
+              <span>
+                <span class="check-title">Non creare file stub di redirect (<code>--no-redirect-stubs</code>)</span>
+                <span class="check-desc">Aggiorna solo i link <code>&lt;a href&gt;</code> senza creare file HTML ai vecchi percorsi.</span>
+              </span>
+            </label>
+          </div>
+
+          <details class="advanced">
+            <summary>Opzioni aggiuntive (report personalizzato, override stile link)</summary>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cfReportPath">Percorso JSON report (<code>--report</code>)</label>
+                <input type="text" id="cfReportPath" placeholder="Default: <output>/migration-report.json">
+              </div>
+              <div class="field">
+                <label for="cfLinkMode">Forza stile link (<code>--link-mode</code>)</label>
+                <select id="cfLinkMode">
+                  <option value="" selected>Auto-rileva da migration-report.json</option>
+                  <option value="root-relative">root-relative</option>
+                  <option value="relative">relative</option>
+                </select>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- PANNELLO: SERVE -->
+        <div id="panel-serve" class="hidden">
+          <div class="form-grid">
+            <div class="field">
+              <label for="serveDir">Cartella da visualizzare (<code>--output</code>)</label>
+              <input type="text" id="serveDir" value="./dist" placeholder="./dist">
+              <span class="hint">La cartella generata dal crawl che vuoi testare nel browser.</span>
+            </div>
+            <div class="field">
+              <label for="servePort">Porta locale (<code>--port</code>)</label>
+              <input type="number" id="servePort" min="1" max="65535" value="8080">
+              <span class="hint">Il sito sarà visibile su <code>http://127.0.0.1:&lt;porta&gt;</code>.</span>
+            </div>
+          </div>
+          <div class="check-list" style="margin-top: 0.9rem;">
+            <label class="check-item">
+              <input type="checkbox" id="serveVerbose">
+              <span>
+                <span class="check-title">Mostra log richieste HTTP (<code>--verbose</code>)</span>
+                <span class="check-desc">Utile per vedere in tempo reale quali file vengono serviti o se qualche risorsa restituisce 404.</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <!-- PANNELLO: RENDER REPORT -->
+        <div id="panel-report" class="hidden">
+          <div class="form-grid">
+            <div class="field full">
+              <label for="renderJsonPath">Percorso del file <code>migration-report.json</code></label>
+              <input type="text" id="renderJsonPath" value="./dist/migration-report.json" placeholder="./dist/migration-report.json">
+              <span class="hint">Rigenera il file <code>migration-report.html</code> nella stessa cartella del JSON, senza rifare il crawl.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- COLONNA DESTRA: OUTPUT COMANDO -->
+      <aside class="output-panel" aria-label="Comando generato">
+        <div class="output-toolbar">
+          <select id="shellPlatform" aria-label="Piattaforma e formato eseguibile">
+            <option value="unix" selected>macOS / Linux (./joomla2static)</option>
+            <option value="win">Windows PowerShell (.\joomla2static.exe)</option>
+            <option value="cargo">Da sorgenti (cargo run --release --)</option>
+          </select>
+          <label class="toggle-inline">
+            <input type="checkbox" id="multiLine" checked>
+            Multi-riga leggibile
+          </label>
+        </div>
+
+        <div class="validation-msg" id="validationMsg" role="alert"></div>
+
+        <pre class="cmd-box" id="cmdOutput" aria-live="polite"></pre>
+
+        <div class="output-actions">
+          <button type="button" class="btn-primary" id="copyBtn">Copia comando</button>
+          <button type="button" class="btn-secondary" id="resetBtn">Ripristina</button>
+        </div>
+
+        <div class="explain-box">
+          <h3>Cosa farà questo comando</h3>
+          <ul id="explainList"></ul>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- WORKFLOW -->
+  <section class="card" id="workflow">
+    <h2>Flusso di lavoro consigliato</h2>
+    <p class="section-sub">Quattro passaggi rapidi per migrare un sito Joomla in sicurezza e verificarlo prima della pubblicazione.</p>
+    <div class="steps-grid">
+      <div class="step-card">
+        <div class="step-num">1</div>
+        <h3>Scarica e verifica</h3>
+        <p>Esegui il crawl indicando <code>--url</code>, <code>--sitemap</code> (se presente) e <code>--check</code>. I redirect interni vengono sistemati automaticamente a fine crawl.</p>
+      </div>
+      <div class="step-card">
+        <div class="step-num">2</div>
+        <h3>Leggi il report HTML</h3>
+        <p>Apri <code>migration-report.html</code> nel browser per controllare eventuali <code>&lt;form&gt;</code> (es. contatti), link rotti del sito originale ed endpoint dinamici Joomla.</p>
+      </div>
+      <div class="step-card">
+        <div class="step-num">3</div>
+        <h3>Testa in locale</h3>
+        <p>Avvia <code>--serve --output ./dist</code> e naviga su <code>http://127.0.0.1:8080</code> per controllare layout, immagini, menu e collegamenti interni.</p>
+      </div>
+      <div class="step-card">
+        <div class="step-num">4</div>
+        <h3>Pubblica lo statico</h3>
+        <p>Carica il contenuto della cartella di output (escludendo i file <code>migration-report.*</code>) su Netlify, Cloudflare Pages, GitHub Pages, S3 o qualsiasi hosting web.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- FUNZIONALITA -->
+  <section class="card" id="funzionalita">
+    <h2>Tutte le funzionalità di joomla2static</h2>
+    <p class="section-sub">Cosa gestisce automaticamente il tool durante e dopo la copia del sito.</p>
+    <div class="feature-grid">
+      <article class="feature-card">
+        <h3>Crawling same-site &amp; SEF URL</h3>
+        <p>Rimane strettamente sul dominio scelto (trattando <code>www.</code> e dominio root come identici). Gli URL Joomla senza estensione come <code>/servizi/consulenza</code> diventano <code>servizi/consulenza/index.html</code> così funzionano senza regole <code>.htaccess</code>.</p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Riscrittura HTML, CSS e YOOtheme</h3>
+        <p>Scarica e riscrive fogli di stile, JS, font <code>@font-face</code>, <code>@import</code>, sfondi CSS <code>url(...)</code>, <code>srcset</code>, attributi lazy-load (<code>data-src</code>) e attributi JSON <code>data-sources</code> / <code>data-attrs</code> tipici di YOOtheme Pro / UIkit.</p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Pulizia specifica per Joomla</h3>
+        <p>Rimuove <code>&lt;meta name="generator" content="Joomla!..."&gt;</code>, i tag <code>&lt;base href&gt;</code> same-site e i token CSRF nascosti nei form, segnalando nel report tutti i <code>&lt;form&gt;</code> e gli endpoint <code>com_ajax</code>/<code>com_contact</code> da sostituire.</p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Redirect HTML senza 404</h3>
+        <p>A fine crawl riscrive automaticamente i link interni verso le pagine canoniche finali <strong>e</strong> genera file stub HTML di redirect ai vecchi URL (disattivabili con <code>--no-redirect-stubs</code>) per preservare preferiti e backlink esterni.</p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Controllo &amp; riparazione offline</h3>
+        <p>Con <code>--check</code> controlli in pochi millisecondi tutti i link e asset locali cercando 404. Con <code>--fix-redirects</code> ripari anche copie già scaricate in precedenza leggendo <code>migration-report.json</code>.</p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Interruzione sicura &amp; Reportistica</h3>
+        <p>Premendo <code>Ctrl+C</code> il crawl salva comunque il report parziale. Ogni esecuzione genera sia <code>migration-report.json</code> sia la dashboard navigabile <code>migration-report.html</code>.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- TABELLA RIFERIMENTO CLI -->
+  <section class="card" id="riferimento">
+    <h2>Riferimento completo delle opzioni CLI</h2>
+    <p class="section-sub">Tutte le flag accettate da <code>joomla2static</code>.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Opzione</th>
+            <th>Default</th>
+            <th>Descrizione</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>-u, --url &lt;URL&gt;</code></td><td>—</td><td>URL di partenza del sito Joomla (obbligatorio tranne con <code>--serve</code>, <code>--check</code>, <code>--fix-redirects</code> o <code>--render-report</code>).</td></tr>
+          <tr><td><code>-o, --output &lt;DIR&gt;</code></td><td><code>./dist</code></td><td>Cartella locale dove salvare o verificare il sito statico.</td></tr>
+          <tr><td><code>-s, --sitemap &lt;URL&gt;</code></td><td>—</td><td>URL di <code>sitemap.xml</code> o <code>sitemapindex</code> per includere pagine non linkate dalla home.</td></tr>
+          <tr><td><code>--link-mode &lt;MODE&gt;</code></td><td><code>root-relative</code></td><td>Stile riscrittura link: <code>root-relative</code> (<code>/pagina/</code>) oppure <code>relative</code> (<code>../pagina/index.html</code>).</td></tr>
+          <tr><td><code>-c, --concurrency &lt;N&gt;</code></td><td><code>4</code></td><td>Numero massimo di richieste HTTP simultanee.</td></tr>
+          <tr><td><code>--delay-ms &lt;MS&gt;</code></td><td><code>0</code></td><td>Pausa in millisecondi tra richieste per alleggerire il server sorgente.</td></tr>
+          <tr><td><code>-e, --exclude &lt;REGEX&gt;</code></td><td>—</td><td>Esclude URL corrispondenti alla regex (ripetibile più volte).</td></tr>
+          <tr><td><code>--no-default-excludes</code></td><td><code>false</code></td><td>Disattiva le esclusioni Joomla integrate (<code>/administrator/</code>, <code>/component/</code>, <code>tmpl=component</code>, ecc.).</td></tr>
+          <tr><td><code>--check</code></td><td><code>false</code></td><td>Verifica offline tutti i link interni e gli asset in <code>--output</code> cercando eventuali 404. Usabile da solo o a fine crawl.</td></tr>
+          <tr><td><code>--fix-redirects</code></td><td><code>false</code></td><td>Ripara offline i redirect interni in <code>--output</code> leggendo <code>migration-report.json</code> (riscrive link + crea stub).</td></tr>
+          <tr><td><code>--no-redirect-stubs</code></td><td><code>false</code></td><td>Non crea i file HTML stub di redirect sui vecchi URL (esegue comunque la riscrittura dei link).</td></tr>
+          <tr><td><code>--serve</code></td><td><code>false</code></td><td>Avvia il server HTTP locale di anteprima per la cartella <code>--output</code>.</td></tr>
+          <tr><td><code>--port &lt;PORT&gt;</code></td><td><code>8080</code></td><td>Porta TCP usata dal server di anteprima con <code>--serve</code>.</td></tr>
+          <tr><td><code>--render-report &lt;JSON&gt;</code></td><td>—</td><td>Rigenera <code>migration-report.html</code> partendo da un <code>migration-report.json</code> esistente.</td></tr>
+          <tr><td><code>--max-pages &lt;N&gt;</code></td><td>—</td><td>Limita il numero massimo di pagine HTML scaricate (utile per prove rapide).</td></tr>
+          <tr><td><code>--timeout &lt;SEC&gt;</code></td><td><code>30</code></td><td>Timeout per singola richiesta HTTP in secondi.</td></tr>
+          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.1</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
+          <tr><td><code>--report &lt;PATH&gt;</code></td><td><code>&lt;output&gt;/migration-report.json</code></td><td>Percorso personalizzato per il file report JSON (e relativo HTML).</td></tr>
+          <tr><td><code>--no-report</code></td><td><code>false</code></td><td>Disabilita la generazione dei file di report.</td></tr>
+          <tr><td><code>--no-progress</code></td><td><code>false</code></td><td>Disabilita la barra di avanzamento interattiva su terminale.</td></tr>
+          <tr><td><code>-v, --verbose</code></td><td><code>false</code></td><td>Attiva i log dettagliati di debug.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="card" id="faq">
+    <h2>Domande frequenti e risoluzione problemi</h2>
+    <div class="faq-list">
+      <details>
+        <summary>Qual è la differenza tra <code>root-relative</code> e <code>relative</code>?</summary>
+        <p><strong>root-relative</strong> (es. <code>/servizi/consulenza/</code>) è ideale quando il sito statico viene pubblicato alla radice di un dominio (es. <code>https://www.tuosito.it</code>) o testato con <code>--serve</code>. <strong>relative</strong> (es. <code>../servizi/consulenza/index.html</code>) funziona anche se pubblichi il sito in una sottocartella (es. <code>https://dominio.it/copia/</code>) oppure aprendo i file direttamente dal disco.</p>
+      </details>
+
+      <details>
+        <summary>Perché un link interno dava 404 su una vecchia copia? Come lo sistemo senza ri-scaricare?</summary>
+        <p>Se una vecchia pagina del sito Joomla faceva redirect verso un nuovo URL (es. <code>condizionamento.html → condizionamento-e-climatizzatori-a-bologna.html</code>), nelle versioni precedenti i link restavano sul vecchio percorso. Da <strong>v0.1.1</strong> il crawl lo risolve automaticamente; sulle cartelle già scaricate ti basta lanciare <code>--fix-redirects --check --output ./cartella</code> (richiede solo pochi millisecondi, offline).</p>
+      </details>
+
+      <details>
+        <summary>Cosa devo fare con i moduli di contatto (<code>&lt;form&gt;</code>) segnalati nel report?</summary>
+        <p>Un sito statico non ha PHP sul server, quindi i form Joomla non possono più inviare email da soli. Apri <code>migration-report.html</code>: nella prima sezione trovi l'elenco esatto di tutte le pagine con <code>&lt;form&gt;</code> da collegare a un servizio esterno (es. Formspree, Basin, Netlify Forms, Cloudflare Worker o un endpoint API dedicato).</p>
+      </details>
+
+      <details>
+        <summary>Il sito di origine risponde lentamente o blocca le richieste (HTTP 429 / 503)</summary>
+        <p>Riduci la concorrenza (es. <code>--concurrency 2</code>) e aggiungi una pausa gentile tra richieste (es. <code>--delay-ms 250</code>), aumentando eventualmente <code>--timeout 60</code>. Nel generatore in alto puoi applicare subito queste impostazioni cliccando il preset <strong>Server lento / prudente</strong>.</p>
+      </details>
+    </div>
+  </section>
+
+  <footer>
+    joomla2static v0.1.1 — Guida utente interattiva offline (nessuna dipendenza esterna).
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+
+  // Stato
+  let activeMode = "crawl";
+  let outputEditedManually = false;
+
+  // Theme toggle
+  const themeToggle = $("themeToggle");
+  const themeLabel = $("themeLabel");
+  function applyTheme(theme) {
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.setAttribute("data-theme", theme);
+      themeLabel.textContent = theme === "dark" ? "Scuro" : "Chiaro";
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+      themeLabel.textContent = "Auto";
+    }
+  }
+  const savedTheme = localStorage.getItem("j2s_guide_theme");
+  if (savedTheme) applyTheme(savedTheme);
+  themeToggle.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme");
+    const next = cur === "dark" ? "light" : cur === "light" ? "" : "dark";
+    if (next) localStorage.setItem("j2s_guide_theme", next);
+    else localStorage.removeItem("j2s_guide_theme");
+    applyTheme(next);
+  });
+
+  // Auto-rilevamento piattaforma OS
+  if (navigator.platform && /win/i.test(navigator.platform)) {
+    $("shellPlatform").value = "win";
+  }
+
+  // Cambio tab modalità
+  const modeTabs = Array.from(document.querySelectorAll(".mode-tab"));
+  const panels = {
+    crawl: $("panel-crawl"),
+    checkfix: $("panel-checkfix"),
+    serve: $("panel-serve"),
+    report: $("panel-report"),
+  };
+
+  function setMode(mode) {
+    activeMode = mode;
+    modeTabs.forEach((btn) => {
+      btn.setAttribute("aria-selected", String(btn.dataset.mode === mode));
+    });
+    Object.entries(panels).forEach(([key, el]) => {
+      el.classList.toggle("hidden", key !== mode);
+    });
+    $("crawlPresets").classList.toggle("hidden", mode !== "crawl");
+    render();
+  }
+
+  modeTabs.forEach((btn) => {
+    btn.addEventListener("click", () => setMode(btn.dataset.mode));
+  });
+
+  // Auto-suggerimento cartella output dal dominio inserito
+  function slugFromUrl(raw) {
+    try {
+      const normalized = /^https?:\/\//i.test(raw.trim()) ? raw.trim() : "https://" + raw.trim();
+      const u = new URL(normalized);
+      let host = u.hostname.toLowerCase().replace(/^www\./, "");
+      const parts = host.split(".");
+      const base = parts.length >= 2 ? parts[0] : host;
+      return base.replace(/[^a-z0-9_-]/g, "") || "dist";
+    } catch (_) {
+      return "dist";
+    }
+  }
+
+  $("siteUrl").addEventListener("input", () => {
+    if (!outputEditedManually) {
+      const val = $("siteUrl").value.trim();
+      $("outputDir").value = val ? "./" + slugFromUrl(val) : "./dist";
+    }
+    render();
+  });
+
+  $("outputDir").addEventListener("input", () => {
+    outputEditedManually = true;
+    render();
+  });
+
+  // Preset rapidi
+  document.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const preset = btn.dataset.preset;
+      const siteVal = $("siteUrl").value.trim() || "https://www.esempio.it";
+      let origin = "https://www.esempio.it";
+      try {
+        origin = new URL(/^https?:\/\//i.test(siteVal) ? siteVal : "https://" + siteVal).origin;
+      } catch (_) {}
+
+      // Reset base
+      $("linkMode").value = "root-relative";
+      $("concurrency").value = "4";
+      $("delayMs").value = "0";
+      $("timeoutSec").value = "30";
+      $("maxPages").value = "";
+      $("optCheckAfter").checked = true;
+      $("optNoStubs").checked = false;
+      $("optNoDefaultExcludes").checked = false;
+      $("optNoReport").checked = false;
+      $("optNoProgress").checked = false;
+      $("optVerbose").checked = false;
+
+      if (preset === "standard") {
+        $("sitemapUrl").value = origin + "/sitemap.xml";
+      } else if (preset === "polite") {
+        $("sitemapUrl").value = origin + "/sitemap.xml";
+        $("concurrency").value = "2";
+        $("delayMs").value = "250";
+        $("timeoutSec").value = "60";
+      } else if (preset === "portable") {
+        $("sitemapUrl").value = origin + "/sitemap.xml";
+        $("linkMode").value = "relative";
+      } else if (preset === "quicktest") {
+        $("sitemapUrl").value = "";
+        $("maxPages").value = "15";
+      }
+      render();
+    });
+  });
+
+  // Chip aggiunta regex exclude
+  document.querySelectorAll("[data-add-exclude]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pattern = btn.dataset.addExclude;
+      const area = $("excludesText");
+      const lines = area.value
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (!lines.includes(pattern)) {
+        lines.push(pattern);
+        area.value = lines.join("\n");
+        render();
+      }
+    });
+  });
+
+  // Reset
+  $("resetBtn").addEventListener("click", () => {
+    outputEditedManually = false;
+    $("siteUrl").value = "https://www.esempio.it";
+    $("outputDir").value = "./esempio";
+    $("sitemapUrl").value = "";
+    $("linkMode").value = "root-relative";
+    $("concurrency").value = "4";
+    $("delayMs").value = "0";
+    $("maxPages").value = "";
+    $("timeoutSec").value = "30";
+    $("excludesText").value = "";
+    $("userAgent").value = "";
+    $("reportPath").value = "";
+    $("optCheckAfter").checked = true;
+    $("optNoStubs").checked = false;
+    $("optNoDefaultExcludes").checked = false;
+    $("optNoReport").checked = false;
+    $("optNoProgress").checked = false;
+    $("optVerbose").checked = false;
+
+    $("cfOutputDir").value = "./dist";
+    $("cfDoFix").checked = true;
+    $("cfDoCheck").checked = true;
+    $("cfNoStubs").checked = false;
+    $("cfReportPath").value = "";
+    $("cfLinkMode").value = "";
+
+    $("serveDir").value = "./dist";
+    $("servePort").value = "8080";
+    $("serveVerbose").checked = false;
+
+    $("renderJsonPath").value = "./dist/migration-report.json";
+    render();
+  });
+
+  // Quoting sicuro per shell
+  function quoteArg(value, platform) {
+    if (value === "") return platform === "win" ? '""' : "''";
+    const safeUnix = /^[a-zA-Z0-9._/:=-]+$/;
+    const safeWin = /^[a-zA-Z0-9._/:\\=-]+$/;
+    if (platform === "win") {
+      if (safeWin.test(value)) return value;
+      return "'" + value.replace(/'/g, "''") + "'";
+    }
+    if (safeUnix.test(value)) return value;
+    return "'" + value.replace(/'/g, "'\\''") + "'";
+  }
+
+  function escapeHtml(str) {
+    return str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function isValidHttpUrl(str) {
+    try {
+      const u = new URL(str);
+      return u.protocol === "http:" || u.protocol === "https:";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function buildCommand() {
+    const platform = $("shellPlatform").value;
+    const bin =
+      platform === "win"
+        ? ".\\joomla2static.exe"
+        : platform === "cargo"
+          ? "cargo run --release --"
+          : "./joomla2static";
+
+    const groups = []; // array di { flag, value? }
+    const notes = [];
+    const warnings = [];
+
+    if (activeMode === "crawl") {
+      const rawUrl = $("siteUrl").value.trim();
+      const urlVal = rawUrl || "https://www.esempio.it";
+      if (!rawUrl) {
+        warnings.push("Inserisci l'URL del sito da copiare (es. https://www.esempio.it).");
+      } else if (!isValidHttpUrl(rawUrl)) {
+        warnings.push("L'URL deve iniziare con http:// o https:// (es. https://www.esempio.it).");
+      }
+      groups.push({ flag: "--url", value: urlVal });
+      notes.push("Effettua il crawling completo same-site partendo da " + urlVal + ".");
+
+      const sitemap = $("sitemapUrl").value.trim();
+      if (sitemap) {
+        if (!isValidHttpUrl(sitemap)) {
+          warnings.push("L'URL della sitemap non sembra valido (usa http:// o https://).");
+        }
+        groups.push({ flag: "--sitemap", value: sitemap });
+        notes.push("Carica gli URL iniziali anche dalla sitemap XML per non perdere pagine orfane.");
+      }
+
+      const outDir = $("outputDir").value.trim() || "./dist";
+      if (outDir !== "./dist") {
+        groups.push({ flag: "--output", value: outDir });
+      }
+      notes.push("Salva il sito statico nella cartella " + outDir + ".");
+
+      const linkMode = $("linkMode").value;
+      if (linkMode !== "root-relative") {
+        groups.push({ flag: "--link-mode", value: linkMode });
+        notes.push("Usa link relativi (adatto anche per sottocartelle o apertura file locale).");
+      } else {
+        notes.push("Usa link root-relative (/pagina/), ideale per pubblicazione su dominio dedicato.");
+      }
+
+      const concurrency = parseInt($("concurrency").value, 10);
+      if (Number.isFinite(concurrency) && concurrency >= 1 && concurrency !== 4) {
+        groups.push({ flag: "--concurrency", value: String(concurrency) });
+        notes.push("Esegue al massimo " + concurrency + " richieste HTTP simultanee.");
+      }
+
+      const delayMs = parseInt($("delayMs").value, 10);
+      if (Number.isFinite(delayMs) && delayMs > 0) {
+        groups.push({ flag: "--delay-ms", value: String(delayMs) });
+        notes.push("Attende " + delayMs + " ms tra le richieste per non sovraccaricare il server.");
+      }
+
+      const maxPages = parseInt($("maxPages").value, 10);
+      if (Number.isFinite(maxPages) && maxPages > 0) {
+        groups.push({ flag: "--max-pages", value: String(maxPages) });
+        notes.push("Si ferma dopo al massimo " + maxPages + " pagine HTML (modalità test).");
+      }
+
+      const excludes = $("excludesText")
+        .value.split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+      excludes.forEach((re) => groups.push({ flag: "--exclude", value: re }));
+      if (excludes.length > 0) {
+        notes.push("Esclude gli URL corrispondenti a " + excludes.length + " pattern personalizzati.");
+      }
+
+      if ($("optNoDefaultExcludes").checked) {
+        groups.push({ flag: "--no-default-excludes" });
+        notes.push("Disattiva le esclusioni Joomla predefinite (/component/, /administrator/, ecc.).");
+      }
+
+      if ($("optNoStubs").checked) {
+        groups.push({ flag: "--no-redirect-stubs" });
+        notes.push("Riscrive i link interni dei redirect senza creare file HTML stub sui vecchi URL.");
+      } else {
+        notes.push("Sistema automaticamente i redirect HTML: riscrive i link interni e crea stub ai vecchi URL.");
+      }
+
+      if ($("optCheckAfter").checked) {
+        groups.push({ flag: "--check" });
+        notes.push("Al termine esegue la verifica offline di tutti i link e asset locali.");
+      }
+
+      const timeoutSec = parseInt($("timeoutSec").value, 10);
+      if (Number.isFinite(timeoutSec) && timeoutSec >= 1 && timeoutSec !== 30) {
+        groups.push({ flag: "--timeout", value: String(timeoutSec) });
+      }
+
+      const ua = $("userAgent").value.trim();
+      if (ua) {
+        groups.push({ flag: "--user-agent", value: ua });
+      }
+
+      if ($("optNoReport").checked) {
+        groups.push({ flag: "--no-report" });
+        notes.push("Non genera migration-report.json né migration-report.html.");
+      } else {
+        const rep = $("reportPath").value.trim();
+        if (rep) {
+          groups.push({ flag: "--report", value: rep });
+        }
+      }
+
+      if ($("optNoProgress").checked) groups.push({ flag: "--no-progress" });
+      if ($("optVerbose").checked) groups.push({ flag: "--verbose" });
+
+    } else if (activeMode === "checkfix") {
+      const doFix = $("cfDoFix").checked;
+      const doCheck = $("cfDoCheck").checked;
+      $("cfNoStubsWrap").classList.toggle("hidden", !doFix);
+
+      if (!doFix && !doCheck) {
+        warnings.push("Seleziona almeno una tra 'Ripara redirect interni' e 'Verifica link e asset locali'.");
+      }
+      if (doFix) {
+        groups.push({ flag: "--fix-redirects" });
+        if ($("cfNoStubs").checked) {
+          groups.push({ flag: "--no-redirect-stubs" });
+          notes.push("Riscrive i link HTML dei redirect interni letti da migration-report.json (senza creare stub).");
+        } else {
+          notes.push("Riscrive i link HTML dei redirect interni e crea file stub ai vecchi URL usando migration-report.json.");
+        }
+      }
+      if (doCheck) {
+        groups.push({ flag: "--check" });
+        notes.push("Scansiona offline tutti gli HTML e CSS locali segnalando eventuali link o asset 404.");
+      }
+
+      const outDir = $("cfOutputDir").value.trim() || "./dist";
+      groups.push({ flag: "--output", value: outDir });
+
+      const rep = $("cfReportPath").value.trim();
+      if (rep) groups.push({ flag: "--report", value: rep });
+
+      const lm = $("cfLinkMode").value;
+      if (doFix && lm) {
+        groups.push({ flag: "--link-mode", value: lm });
+        notes.push("Forza lo stile dei link riscritti su '" + lm + "'.");
+      } else if (doFix) {
+        notes.push("Rileva automaticamente lo stile dei link (relative / root-relative) dal report JSON.");
+      }
+
+    } else if (activeMode === "serve") {
+      groups.push({ flag: "--serve" });
+      const dir = $("serveDir").value.trim() || "./dist";
+      groups.push({ flag: "--output", value: dir });
+      const port = parseInt($("servePort").value, 10) || 8080;
+      if (port !== 8080) {
+        groups.push({ flag: "--port", value: String(port) });
+      }
+      if ($("serveVerbose").checked) {
+        groups.push({ flag: "--verbose" });
+      }
+      notes.push("Avvia un server web locale su http://127.0.0.1:" + port + " servendo la cartella " + dir + ".");
+      notes.push("Premi Ctrl+C nel terminale per fermare il server.");
+
+    } else if (activeMode === "report") {
+      const jsonPath = $("renderJsonPath").value.trim() || "./dist/migration-report.json";
+      groups.push({ flag: "--render-report", value: jsonPath });
+      notes.push("Rigenera il file HTML navigabile accanto a " + jsonPath + " senza rifare il crawling.");
+    }
+
+    const multi = $("multiLine").checked && groups.length > 1;
+    const cont = platform === "win" ? " `" : " \\";
+
+    // Plain text per copia negli appunti
+    let plain = bin;
+    let html = '<span class="tok-bin">' + escapeHtml(bin) + "</span>";
+
+    groups.forEach((g) => {
+      const qVal = g.value !== undefined ? quoteArg(g.value, platform) : null;
+      const sep = multi ? cont + "\n  " : " ";
+      const sepHtml = multi ? escapeHtml(cont) + "\n  " : " ";
+
+      plain += sep + g.flag + (qVal !== null ? " " + qVal : "");
+      html +=
+        sepHtml +
+        '<span class="tok-flag">' +
+        escapeHtml(g.flag) +
+        "</span>" +
+        (qVal !== null ? ' <span class="tok-val">' + escapeHtml(qVal) + "</span>" : "");
+    });
+
+    return { plain, html, notes, warnings };
+  }
+
+  let lastPlainCommand = "";
+
+  function render() {
+    const { plain, html, notes, warnings } = buildCommand();
+    lastPlainCommand = plain;
+    $("cmdOutput").innerHTML = html;
+
+    const valBox = $("validationMsg");
+    if (warnings.length > 0) {
+      valBox.textContent = warnings.join(" ");
+      valBox.classList.add("visible");
+    } else {
+      valBox.textContent = "";
+      valBox.classList.remove("visible");
+    }
+
+    const list = $("explainList");
+    list.innerHTML = "";
+    notes.forEach((n) => {
+      const li = document.createElement("li");
+      li.textContent = n;
+      list.appendChild(li);
+    });
+  }
+
+  // Collega tutti gli input al render live
+  document
+    .querySelectorAll("#generatore input, #generatore select, #generatore textarea")
+    .forEach((el) => {
+      if (el.id === "siteUrl" || el.id === "outputDir") return;
+      el.addEventListener("input", render);
+      el.addEventListener("change", render);
+    });
+
+  // Copia negli appunti con fallback per file://
+  const copyBtn = $("copyBtn");
+  copyBtn.addEventListener("click", async () => {
+    const text = lastPlainCommand;
+    let copied = false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch (_) {}
+    }
+    if (!copied) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand("copy");
+      } catch (_) {}
+      document.body.removeChild(ta);
+    }
+    const orig = copyBtn.textContent;
+    copyBtn.textContent = copied ? "✓ Comando copiato!" : "Seleziona e copia manualmente";
+    setTimeout(() => {
+      copyBtn.textContent = orig;
+    }, 1800);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
