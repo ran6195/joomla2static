@@ -98,6 +98,10 @@ pub struct MigrationStats {
     pub sitemap_urls_loaded: usize,
     pub broken_links_count: usize,
     pub redirects_count: usize,
+    #[serde(default)]
+    pub redirect_links_rewritten: usize,
+    #[serde(default)]
+    pub redirect_stubs_created: usize,
     pub pages_with_forms_count: usize,
     pub pages_with_dynamic_findings_count: usize,
     pub generators_removed: usize,
@@ -253,6 +257,8 @@ impl MigrationReport {
                 sitemap_urls_loaded: summary.sitemap_urls_loaded,
                 broken_links_count: broken_links.len(),
                 redirects_count: redirects.len(),
+                redirect_links_rewritten: summary.redirect_fix.links_rewritten,
+                redirect_stubs_created: summary.redirect_fix.stubs_created,
                 pages_with_forms_count,
                 pages_with_dynamic_findings_count,
                 generators_removed,
@@ -1160,6 +1166,12 @@ pub fn print_terminal_summary(report: &MigrationReport, report_path: Option<&Pat
         println!("URL da sitemap      : {}", report.stats.sitemap_urls_loaded);
     }
     println!("Redirect rilevati   : {}", report.stats.redirects_count);
+    if report.stats.redirect_links_rewritten > 0 || report.stats.redirect_stubs_created > 0 {
+        println!(
+            "Redirect sistemati  : {} link riscritti, {} stub creati",
+            report.stats.redirect_links_rewritten, report.stats.redirect_stubs_created
+        );
+    }
     println!("Link rotti/errori   : {}", report.stats.broken_links_count);
     println!(
         "Pulizia Joomla      : {} generator rimossi, {} <base> rimossi, {} token CSRF rimossi",

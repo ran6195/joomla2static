@@ -7,6 +7,9 @@ Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostr
 - **SEF URL Joomla puliti**: `/servizi/consulenza` viene salvato come `servizi/consulenza/index.html`.
 - **Riscrittura HTML e CSS completa**: link interni (`--link-mode root-relative|relative`), immagini (`src`, `srcset`, `data-src`, `data-sources`/`data-attrs` YOOtheme/UIkit), stili inline, `<style>`, `@import` e `@font-face` (`cssparser`).
 - **Pulizia Joomla**: rimozione `<meta name="generator">`, tag `<base>` same-site e token CSRF nascosti nei `<form>`.
+- **Gestione automatica dei redirect HTML**: a fine crawl riscrive in-place tutti gli `<a href>` / `<area href>` puntando direttamente alla destinazione canonica (gestendo sottodirectory, catene `A → B → C` e `#fragment`) e crea stub HTML di redirect ai vecchi URL (`<link rel="canonical">`, `<meta http-equiv="refresh">` e fallback JS). Gli stub possono essere disattivati con `--no-redirect-stubs`.
+- **Verifica locale offline (`--check`)**: scansiona tutti i file HTML e CSS nella cartella di output verificando che ogni link interno e asset (`href`, `src`, `srcset`, `data-src`, `data-sources`, CSS `url(...)` / `@import`) esista su disco; segnala eventuali 404 locali, distingue i redirect risolvibili con `--fix-redirects` dai 404 già presenti sul sito sorgente ed esce con exit code `1` se rileva link rotti.
+- **Riparazione redirect offline (`--fix-redirects`)**: applica la riscrittura dei link e la generazione degli stub su cartelle già scaricate leggendo i redirect interni da `migration-report.json` (rileva automaticamente `link_mode` dal report ed è combinabile con `--check`).
 - **Reportistica JSON + HTML**: genera automaticamente `migration-report.json` e `migration-report.html` (con pagine con `<form>`, link rotti + referrer, redirect ed endpoint dinamici).
 - **Server statico di preview integrato**: `--serve --output ./dist --port 8080`.
 
@@ -16,19 +19,32 @@ Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostr
 # Build release
 cargo build --release
 
-# Crawl completo di un sito Joomla
+# Crawl completo di un sito Joomla (con fix redirect automatico + verifica finale)
 ./target/release/joomla2static \
   --url https://example.com \
   --sitemap https://example.com/sitemap.xml \
   --output ./dist \
-  --concurrency 4
+  --concurrency 4 \
+  --check
+
+# Crawl con riscrittura dei link ma senza creare file stub per i vecchi URL
+./target/release/joomla2static \
+  --url https://example.com \
+  --output ./dist \
+  --no-redirect-stubs
 
 # Anteprima locale del sito generato
 ./target/release/joomla2static --serve --output ./dist --port 8080
+
+# Verifica offline di link e asset locali (rileva eventuali 404)
+./target/release/joomla2static --check --output ./dist
+
+# Ripara redirect interni su una cartella già scaricata e poi verifica
+./target/release/joomla2static --fix-redirects --check --output ./dist
 
 # Rigenera il report HTML da un report JSON esistente
 ./target/release/joomla2static --render-report ./dist/migration-report.json
 ```
 
 ## Build multi-piattaforma (GitHub Actions)
-Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.0 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.
+Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.1 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.

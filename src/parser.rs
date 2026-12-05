@@ -140,6 +140,21 @@ pub fn parse_srcset(input: &str) -> Vec<SrcsetEntry> {
     entries
 }
 
+/// Decodes common HTML character entities inside extracted attribute values.
+pub fn decode_html_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_string();
+    }
+    input
+        .replace("&quot;", "\"")
+        .replace("&#34;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
 /// Formats parsed [`SrcsetEntry`] values back into a valid `srcset` attribute string.
 pub fn format_srcset(entries: &[SrcsetEntry]) -> String {
     entries

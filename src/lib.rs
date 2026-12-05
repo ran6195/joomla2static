@@ -1,10 +1,12 @@
 //! Core library for `joomla2static`.
 
+pub mod checker;
 pub mod cli;
 pub mod crawler;
 pub mod downloader;
 pub mod error;
 pub mod parser;
+pub mod redirects;
 pub mod reporter;
 pub mod rewriter;
 pub mod server;

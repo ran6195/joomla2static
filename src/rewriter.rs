@@ -13,8 +13,8 @@ use url::Url;
 use crate::cli::LinkMode;
 use crate::error::{AppError, AppResult};
 use crate::parser::{
-    DynamicFinding, FormFinding, HtmlAnalysis, detect_dynamic_patterns, format_srcset,
-    is_asset_link_rel, is_joomla_csrf_token_name, is_joomla_generator, parse_srcset,
+    DynamicFinding, FormFinding, HtmlAnalysis, decode_html_entities, detect_dynamic_patterns,
+    format_srcset, is_asset_link_rel, is_joomla_csrf_token_name, is_joomla_generator, parse_srcset,
     rewrite_css_tokens, rewrite_inline_style_urls,
 };
 use crate::url_utils::{
@@ -571,20 +571,6 @@ fn rewrite_json_media_object(
     }
 
     changed
-}
-
-fn decode_html_entities(input: &str) -> String {
-    if !input.contains('&') {
-        return input.to_string();
-    }
-    input
-        .replace("&quot;", "\"")
-        .replace("&#34;", "\"")
-        .replace("&apos;", "'")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
 }
 
 fn record_dynamic_findings(analysis: &mut HtmlAnalysis, source: &'static str, text: &str) {

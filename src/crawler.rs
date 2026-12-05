@@ -13,6 +13,7 @@ use crate::cli::Config;
 use crate::downloader::{Downloader, FetchedResource, ResourceKind, save_to_disk};
 use crate::error::{AppError, AppResult};
 use crate::parser::{DynamicFinding, FormFinding};
+use crate::redirects::{RedirectFixSummary, apply_html_redirects};
 use crate::reporter::ProgressTracker;
 use crate::rewriter::{CssRewriteContext, HtmlRewriteContext, rewrite_css, rewrite_html};
 use crate::sitemap::load_sitemap_urls;
@@ -82,6 +83,7 @@ pub struct CrawlSummary {
     pub assets: Vec<AssetRecord>,
     pub broken_links: Vec<BrokenLinkRecord>,
     pub redirects: Vec<RedirectRecord>,
+    pub redirect_fix: RedirectFixSummary,
     pub sitemap_urls_loaded: usize,
     pub interrupted: bool,
 }
@@ -114,6 +116,7 @@ pub async fn crawl_site_with_shutdown(
     let mut enqueued: HashSet<Url> = HashSet::new();
     let mut saved_finals: HashSet<Url> = HashSet::new();
     let mut referrers: HashMap<Url, BTreeSet<String>> = HashMap::new();
+    let mut html_redirects: Vec<(Url, Url)> = Vec::new();
     let mut pages_enqueued: usize = 0;
 
     let mut summary = CrawlSummary::default();
@@ -234,6 +237,7 @@ pub async fn crawl_site_with_shutdown(
                     &mut enqueued,
                     &mut saved_finals,
                     &mut referrers,
+                    &mut html_redirects,
                     &mut pages_enqueued,
                     &mut summary,
                     &mut start_url_error,
@@ -278,6 +282,26 @@ pub async fn crawl_site_with_shutdown(
         }
     }
 
+    // 5. Post-process same-site HTML redirects: rewrite internal links to canonical destinations
+    //    and optionally create lightweight redirect stub pages at old URLs.
+    if !html_redirects.is_empty() {
+        match apply_html_redirects(
+            &config.output_dir,
+            &html_redirects,
+            config.link_mode,
+            config.create_redirect_stubs,
+        )
+        .await
+        {
+            Ok(fix_summary) => {
+                summary.redirect_fix = fix_summary;
+            }
+            Err(err) => {
+                warn!(error = %err, "failed to apply post-crawl HTML redirect fixes");
+            }
+        }
+    }
+
     // If the start URL failed and nothing was migrated at all (and not interrupted), surface the error.
     if !summary.interrupted
         && summary.pages.is_empty()
@@ -317,6 +341,7 @@ async fn handle_fetched_resource(
     enqueued: &mut HashSet<Url>,
     saved_finals: &mut HashSet<Url>,
     referrers: &mut HashMap<Url, BTreeSet<String>>,
+    html_redirects: &mut Vec<(Url, Url)>,
     pages_enqueued: &mut usize,
     summary: &mut CrawlSummary,
     start_url_error: &mut Option<AppError>,
@@ -375,6 +400,9 @@ async fn handle_fetched_resource(
             status: resource.status,
             external: false,
         });
+        if is_html {
+            html_redirects.push((job.url.clone(), normalized_final.clone()));
+        }
     }
 
     // If a non-HTML asset redirected same-site (e.g. dynamic PHP image cache -> static cache),

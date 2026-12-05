@@ -38,12 +38,25 @@ pub enum LinkMode {
 )]
 pub struct CliArgs {
     /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
-    #[arg(short, long, required_unless_present_any = ["serve", "render_report"])]
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects"])]
     pub url: Option<String>,
 
     /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
     #[arg(long, value_name = "JSON_PATH")]
     pub render_report: Option<PathBuf>,
+
+    /// Verify local links and assets inside `--output` for broken references (404s).
+    #[arg(long, default_value_t = false)]
+    pub check: bool,
+
+    /// Rewrite internal redirected HTML links and generate redirect stubs in `--output`
+    /// using `migration-report.json` (can be combined with `--check`).
+    #[arg(long, default_value_t = false)]
+    pub fix_redirects: bool,
+
+    /// Disable generating HTML redirect stub files at old redirected paths (still rewrites internal links).
+    #[arg(long, default_value_t = false)]
+    pub no_redirect_stubs: bool,
 
     /// Start a local static preview web server for `--output` instead of crawling.
     #[arg(long, default_value_t = false)]
@@ -73,9 +86,10 @@ pub struct CliArgs {
     #[arg(long, default_value_t = false)]
     pub no_default_excludes: bool,
 
-    /// Link rewriting style for HTML and CSS outputs.
-    #[arg(long, value_enum, default_value_t = LinkMode::RootRelative)]
-    pub link_mode: LinkMode,
+    /// Link rewriting style for HTML and CSS outputs (defaults to root-relative; in --fix-redirects
+    /// mode defaults to the link_mode recorded in migration-report.json).
+    #[arg(long, value_enum)]
+    pub link_mode: Option<LinkMode>,
 
     /// Per-request HTTP timeout in seconds.
     #[arg(long, default_value_t = 30)]
@@ -125,6 +139,7 @@ pub struct Config {
     pub max_pages: Option<usize>,
     pub report_path: Option<PathBuf>,
     pub show_progress: bool,
+    pub create_redirect_stubs: bool,
 }
 
 impl Config {
@@ -199,6 +214,7 @@ impl Config {
             max_pages: None,
             report_path,
             show_progress: false,
+            create_redirect_stubs: true,
         })
     }
 }
@@ -238,13 +254,14 @@ impl TryFrom<CliArgs> for Config {
             output_dir: args.output,
             concurrency: args.concurrency,
             exclude_patterns,
-            link_mode: args.link_mode,
+            link_mode: args.link_mode.unwrap_or(LinkMode::RootRelative),
             timeout: Duration::from_secs(args.timeout.max(1)),
             user_agent: args.user_agent,
             delay: Duration::from_millis(args.delay_ms),
             max_pages: args.max_pages,
             report_path,
             show_progress: !args.no_progress,
+            create_redirect_stubs: !args.no_redirect_stubs,
         })
     }
 }

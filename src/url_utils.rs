@@ -238,6 +238,133 @@ pub fn url_to_local_path(url: &Url, is_html: bool) -> AppResult<PathBuf> {
     Ok(rel_path)
 }
 
+/// Result of resolving a local HTML/CSS reference relative to a document inside the output directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LocalRef {
+    /// External URL, non-file URI scheme (`mailto:`, `tel:`, `javascript:`, `data:`, ...),
+    /// empty reference, or same-document fragment/query-only reference.
+    Ignored,
+    /// Path escaped above the output directory root or contained illegal path characters.
+    Invalid,
+    /// Valid local path inside the static output directory.
+    Local {
+        /// Relative path inside the output directory (trailing `/` resolved to `.../index.html`).
+        path: PathBuf,
+        /// `true` if the raw reference ended with `/` (or resolved to site root `/`).
+        trailing_slash: bool,
+        /// Optional query string without leading `?`.
+        query: Option<String>,
+        /// Optional URL fragment without leading `#`.
+        fragment: Option<String>,
+    },
+}
+
+/// Resolves an already-rewritten (or static) local `href` / `src` / CSS `url(...)` reference
+/// relative to `doc_rel_path` inside the static output directory.
+pub fn resolve_local_ref(doc_rel_path: &Path, raw_ref: &str) -> LocalRef {
+    let trimmed = raw_ref.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("//") {
+        return LocalRef::Ignored;
+    }
+
+    // Ignore any RFC 3986 URI scheme (http:, https:, mailto:, tel:, javascript:, data:, etc.).
+    if has_uri_scheme(trimmed) {
+        return LocalRef::Ignored;
+    }
+
+    let (before_frag, fragment) = match trimmed.split_once('#') {
+        Some((before, frag)) => (
+            before,
+            if frag.is_empty() {
+                None
+            } else {
+                Some(frag.to_string())
+            },
+        ),
+        None => (trimmed, None),
+    };
+
+    let (path_part, query) = match before_frag.split_once('?') {
+        Some((p, q)) => (
+            p,
+            if q.is_empty() {
+                None
+            } else {
+                Some(q.to_string())
+            },
+        ),
+        None => (before_frag, None),
+    };
+
+    if path_part.is_empty() {
+        return LocalRef::Ignored;
+    }
+
+    let is_root_relative = path_part.starts_with('/');
+    let trailing_slash = path_part.ends_with('/');
+
+    let mut parts: Vec<String> = if is_root_relative {
+        Vec::new()
+    } else {
+        doc_rel_path
+            .parent()
+            .into_iter()
+            .flat_map(Path::components)
+            .filter_map(|c| match c {
+                Component::Normal(os) => Some(os.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect()
+    };
+
+    for raw_seg in path_part.split('/') {
+        if raw_seg.is_empty() || raw_seg == "." {
+            continue;
+        }
+        let decoded = percent_decode_segment(raw_seg).unwrap_or_else(|| raw_seg.to_string());
+        if decoded == ".." {
+            if parts.pop().is_none() {
+                return LocalRef::Invalid;
+            }
+            continue;
+        }
+        if decoded == "." {
+            continue;
+        }
+        if decoded.contains('\0') || decoded.contains('/') || decoded.contains('\\') {
+            return LocalRef::Invalid;
+        }
+        parts.push(decoded);
+    }
+
+    let mut path: PathBuf = parts.into_iter().collect();
+    if path.as_os_str().is_empty() || trailing_slash {
+        path.push("index.html");
+    }
+
+    LocalRef::Local {
+        path,
+        trailing_slash,
+        query,
+        fragment,
+    }
+}
+
+fn has_uri_scheme(input: &str) -> bool {
+    let Some(colon_idx) = input.find(':') else {
+        return false;
+    };
+    let prefix = &input[..colon_idx];
+    if prefix.is_empty() || prefix.contains(['/', '?', '#']) {
+        return false;
+    }
+    let bytes = prefix.as_bytes();
+    bytes[0].is_ascii_alphabetic()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
 /// Computes the rewritten URL string pointing to `target_path` from `current_doc_path`.
 pub fn to_rewritten_url(
     target_path: &Path,
