@@ -5,6 +5,7 @@ pub mod cli;
 pub mod crawler;
 pub mod downloader;
 pub mod error;
+pub mod forms_api;
 pub mod parser;
 pub mod redirects;
 pub mod reporter;

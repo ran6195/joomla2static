@@ -29,6 +29,15 @@ pub enum LinkMode {
     Relative,
 }
 
+/// Status assigned to forms created via the ECF REST API (`--replace-forms`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum EcfFormStatus {
+    /// Create forms in draft status for review before publishing (default).
+    Draft,
+    /// Publish forms immediately (requires `forms:publish` API scope).
+    Active,
+}
+
 /// CLI arguments for `joomla2static`.
 #[derive(Debug, Clone, Parser)]
 #[command(
@@ -38,7 +47,7 @@ pub enum LinkMode {
 )]
 pub struct CliArgs {
     /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
-    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects"])]
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "replace_forms"])]
     pub url: Option<String>,
 
     /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
@@ -57,6 +66,35 @@ pub struct CliArgs {
     /// Disable generating HTML redirect stub files at old redirected paths (still rewrites internal links).
     #[arg(long, default_value_t = false)]
     pub no_redirect_stubs: bool,
+
+    /// Extract HTML `<form>` elements in `--output`, recreate them via the ECF REST API,
+    /// and replace them with the ECF embed snippet.
+    #[arg(long, default_value_t = false)]
+    pub replace_forms: bool,
+
+    /// Base URL of the ECF REST API used by `--replace-forms`.
+    #[arg(long, default_value = "https://ecf.edysma.com")]
+    pub forms_api_url: String,
+
+    /// Bearer API key for the ECF REST API (falls back to the `ECF_API_KEY` environment variable).
+    #[arg(long)]
+    pub forms_api_key: Option<String>,
+
+    /// Status for newly created ECF forms (`draft` or `active`).
+    #[arg(long, value_enum, default_value_t = EcfFormStatus::Draft)]
+    pub forms_status: EcfFormStatus,
+
+    /// Notification recipient email(s) to enable on created ECF forms. Can be repeated.
+    #[arg(long = "forms-notify")]
+    pub forms_notify: Vec<String>,
+
+    /// Explicit Privacy Policy URL for `privacy_consent` fields (auto-detected if omitted).
+    #[arg(long)]
+    pub forms_privacy_url: Option<String>,
+
+    /// Preview mode for `--replace-forms`: extract forms and validate without creating or modifying files.
+    #[arg(long, default_value_t = false)]
+    pub dry_run: bool,
 
     /// Start a local static preview web server for `--output` instead of crawling.
     #[arg(long, default_value_t = false)]

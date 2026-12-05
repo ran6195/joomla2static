@@ -1,6 +1,7 @@
 //! CLI entrypoint for `joomla2static`.
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use anyhow::Context;
 use clap::Parser;
@@ -9,6 +10,9 @@ use tracing_subscriber::EnvFilter;
 
 use joomla2static::checker::{check_static_site, print_check_report};
 use joomla2static::cli::{CliArgs, Config};
+use joomla2static::forms_api::{
+    ReplaceFormsConfig, print_replace_forms_summary, replace_forms_in_site,
+};
 use joomla2static::redirects::{fix_redirects_from_report, print_redirect_fix_summary};
 use joomla2static::reporter::{print_terminal_summary, render_html_from_json_file};
 
@@ -17,7 +21,7 @@ async fn main() -> anyhow::Result<ExitCode> {
     let args = CliArgs::parse();
     let offline_mode = args.serve
         || args.render_report.is_some()
-        || (args.url.is_none() && (args.check || args.fix_redirects));
+        || (args.url.is_none() && (args.check || args.fix_redirects || args.replace_forms));
     init_tracing(args.verbose, !args.no_progress && !offline_mode);
 
     if let Some(ref json_path) = args.render_report {
@@ -38,8 +42,8 @@ async fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    // Offline maintenance mode (--fix-redirects and/or --check without --url).
-    if args.url.is_none() && (args.fix_redirects || args.check) {
+    // Post-crawl maintenance mode (--fix-redirects, --replace-forms, and/or --check without --url).
+    if args.url.is_none() && (args.fix_redirects || args.replace_forms || args.check) {
         if args.fix_redirects {
             let fix_summary = fix_redirects_from_report(
                 &args.output,
@@ -49,6 +53,12 @@ async fn main() -> anyhow::Result<ExitCode> {
             )
             .await?;
             print_redirect_fix_summary(&fix_summary, &args.output);
+        }
+
+        if args.replace_forms {
+            let forms_cfg = build_replace_forms_config(&args);
+            let forms_summary = replace_forms_in_site(&forms_cfg).await?;
+            print_replace_forms_summary(&forms_summary);
         }
 
         if args.check {
@@ -63,6 +73,13 @@ async fn main() -> anyhow::Result<ExitCode> {
     }
 
     let run_post_check = args.check;
+    let run_post_replace_forms = args.replace_forms;
+    let post_forms_cfg = if run_post_replace_forms {
+        Some(build_replace_forms_config(&args))
+    } else {
+        None
+    };
+
     let config = Config::try_from(args).context("invalid CLI configuration")?;
 
     // Wire Ctrl+C to a graceful shutdown channel so partial outputs & reports are saved cleanly.
@@ -76,6 +93,11 @@ async fn main() -> anyhow::Result<ExitCode> {
     let (_summary, report) = joomla2static::run_with_report(&config, Some(shutdown_rx)).await?;
     print_terminal_summary(&report, config.report_path.as_deref());
 
+    if let Some(forms_cfg) = post_forms_cfg {
+        let forms_summary = replace_forms_in_site(&forms_cfg).await?;
+        print_replace_forms_summary(&forms_summary);
+    }
+
     if run_post_check {
         let check_report =
             check_static_site(&config.output_dir, config.report_path.as_deref()).await?;
@@ -86,6 +108,30 @@ async fn main() -> anyhow::Result<ExitCode> {
     }
 
     Ok(ExitCode::SUCCESS)
+}
+
+fn build_replace_forms_config(args: &CliArgs) -> ReplaceFormsConfig {
+    let api_key = args
+        .forms_api_key
+        .clone()
+        .filter(|k| !k.trim().is_empty())
+        .or_else(|| {
+            std::env::var("ECF_API_KEY")
+                .ok()
+                .filter(|k| !k.trim().is_empty())
+        });
+
+    ReplaceFormsConfig {
+        output_dir: args.output.clone(),
+        report_path: args.report.clone(),
+        api_url: args.forms_api_url.clone(),
+        api_key,
+        status: args.forms_status,
+        notify_recipients: args.forms_notify.clone(),
+        privacy_url: args.forms_privacy_url.clone(),
+        dry_run: args.dry_run,
+        timeout: Duration::from_secs(args.timeout.max(1)),
+    }
 }
 
 fn init_tracing(verbose: bool, progress_bar_active: bool) {

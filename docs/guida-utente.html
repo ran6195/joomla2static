@@ -199,11 +199,11 @@ section.card h2 {
 /* Mode tabs */
 .mode-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.5rem;
   margin-bottom: 1.15rem;
 }
-@media (max-width: 680px) {
+@media (max-width: 780px) {
   .mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .mode-tab {
@@ -641,12 +641,16 @@ footer {
         <strong>2. Verifica / Ripara</strong>
         <span>Controlla 404 e sistema redirect</span>
       </button>
+      <button type="button" class="mode-tab" role="tab" data-mode="forms" aria-selected="false">
+        <strong>3. Form (API ECF)</strong>
+        <span>Ricrea e sostituisce &lt;form&gt;</span>
+      </button>
       <button type="button" class="mode-tab" role="tab" data-mode="serve" aria-selected="false">
-        <strong>3. Anteprima locale</strong>
+        <strong>4. Anteprima locale</strong>
         <span>Server HTTP integrato</span>
       </button>
       <button type="button" class="mode-tab" role="tab" data-mode="report" aria-selected="false">
-        <strong>4. Report HTML</strong>
+        <strong>5. Report HTML</strong>
         <span>Rigenera da JSON esistente</span>
       </button>
     </div>
@@ -850,6 +854,61 @@ footer {
           </details>
         </div>
 
+        <!-- PANNELLO: REPLACE FORMS (ECF) -->
+        <div id="panel-forms" class="hidden">
+          <div class="form-grid">
+            <div class="field">
+              <label for="formsOutputDir">Cartella del sito statico (<code>--output</code>)</label>
+              <input type="text" id="formsOutputDir" value="./dist" placeholder="./arredobagnomira">
+              <span class="hint">Cartella HTML già scaricata in cui cercare e sostituire i <code>&lt;form&gt;</code>.</span>
+            </div>
+
+            <div class="field">
+              <label for="formsStatus">Stato form su ECF (<code>--forms-status</code>)</label>
+              <select id="formsStatus">
+                <option value="draft" selected>draft (bozza — consigliato)</option>
+                <option value="active">active (pubblicato subito — richiede scope forms:publish)</option>
+              </select>
+              <span class="hint">In <code>draft</code> puoi rivedere stile e destinatari dall'admin ECF prima di attivarlo.</span>
+            </div>
+
+            <div class="field full">
+              <label for="formsApiUrl">URL API ECF (<code>--forms-api-url</code>)</label>
+              <input type="url" id="formsApiUrl" value="https://ecf.edysma.com" placeholder="https://ecf.edysma.com">
+              <span class="hint">URL base del server ECF (default <code>https://ecf.edysma.com</code>).</span>
+            </div>
+
+            <div class="field">
+              <label for="formsNotify">Email destinataria notifiche (<code>--forms-notify</code>)</label>
+              <input type="text" id="formsNotify" placeholder="info@esempio.it (opzionale, separabili con virgola)">
+              <span class="hint">Se indicata attiva automaticamente le notifiche email e imposta <code>reply-to</code> sul campo email.</span>
+            </div>
+
+            <div class="field">
+              <label for="formsPrivacyUrl">URL Privacy Policy (<code>--forms-privacy-url</code>)</label>
+              <input type="url" id="formsPrivacyUrl" placeholder="Auto-rilevato da link/report">
+              <span class="hint">Usato per i campi <code>privacy_consent</code> se non rilevato automaticamente.</span>
+            </div>
+          </div>
+
+          <div class="check-list" style="margin-top: 0.9rem;">
+            <label class="check-item">
+              <input type="checkbox" id="formsDryRun" checked>
+              <span>
+                <span class="check-title">Modalità anteprima sicura (<code>--dry-run</code>)</span>
+                <span class="check-desc">Estrae i form e mostra il JSON (validandolo via <code>/api/v1/forms/preview</code> se imposti <code>ECF_API_KEY</code>) senza creare form né modificare file HTML.</span>
+              </span>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="formsUseEnvKey" checked>
+              <span>
+                <span class="check-title">Passa la chiave tramite variabile d'ambiente <code>ECF_API_KEY</code> (consigliato)</span>
+                <span class="check-desc">Più sicuro rispetto a scrivere la chiave direttamente come argomento CLI.</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
         <!-- PANNELLO: SERVE -->
         <div id="panel-serve" class="hidden">
           <div class="form-grid">
@@ -977,6 +1036,11 @@ footer {
       </article>
 
       <article class="feature-card">
+        <h3>Migrazione automatica &lt;form&gt; via ECF</h3>
+        <p>Con <code>--replace-forms</code> estrae i campi dei moduli reali (saltando ricerche, login e campi hidden), deduplica i form uguali tra pagine, li ricrea tramite API REST ECF con <code>Idempotency-Key</code> e sostituisce il <code>&lt;form&gt;</code> con lo snippet embed + <code>embed.js</code>.</p>
+      </article>
+
+      <article class="feature-card">
         <h3>Interruzione sicura &amp; Reportistica</h3>
         <p>Premendo <code>Ctrl+C</code> il crawl salva comunque il report parziale. Ogni esecuzione genera sia <code>migration-report.json</code> sia la dashboard navigabile <code>migration-report.html</code>.</p>
       </article>
@@ -1008,6 +1072,13 @@ footer {
           <tr><td><code>--check</code></td><td><code>false</code></td><td>Verifica offline tutti i link interni e gli asset in <code>--output</code> cercando eventuali 404. Usabile da solo o a fine crawl.</td></tr>
           <tr><td><code>--fix-redirects</code></td><td><code>false</code></td><td>Ripara offline i redirect interni in <code>--output</code> leggendo <code>migration-report.json</code> (riscrive link + crea stub).</td></tr>
           <tr><td><code>--no-redirect-stubs</code></td><td><code>false</code></td><td>Non crea i file HTML stub di redirect sui vecchi URL (esegue comunque la riscrittura dei link).</td></tr>
+          <tr><td><code>--replace-forms</code></td><td><code>false</code></td><td>Estrae i <code>&lt;form&gt;</code> da <code>--output</code>, li ricrea via API ECF e li sostituisce con lo snippet embed.</td></tr>
+          <tr><td><code>--forms-api-url &lt;URL&gt;</code></td><td><code>https://ecf.edysma.com</code></td><td>URL base dell'API REST ECF usata da <code>--replace-forms</code>.</td></tr>
+          <tr><td><code>--forms-api-key &lt;KEY&gt;</code></td><td>env <code>ECF_API_KEY</code></td><td>Chiave Bearer per autenticarsi sull'API ECF (consigliato passarla via <code>ECF_API_KEY</code>).</td></tr>
+          <tr><td><code>--forms-status &lt;MODE&gt;</code></td><td><code>draft</code></td><td>Stato iniziale dei form creati su ECF: <code>draft</code> oppure <code>active</code>.</td></tr>
+          <tr><td><code>--forms-notify &lt;EMAIL&gt;</code></td><td>—</td><td>Email destinataria notifiche per i form creati (ripetibile).</td></tr>
+          <tr><td><code>--forms-privacy-url &lt;URL&gt;</code></td><td>auto</td><td>URL Privacy Policy esplicito per campi <code>privacy_consent</code>.</td></tr>
+          <tr><td><code>--dry-run</code></td><td><code>false</code></td><td>Anteprima per <code>--replace-forms</code>: estrae e valida (via <code>/preview</code> se chiave presente) senza creare né scrivere file.</td></tr>
           <tr><td><code>--serve</code></td><td><code>false</code></td><td>Avvia il server HTTP locale di anteprima per la cartella <code>--output</code>.</td></tr>
           <tr><td><code>--port &lt;PORT&gt;</code></td><td><code>8080</code></td><td>Porta TCP usata dal server di anteprima con <code>--serve</code>.</td></tr>
           <tr><td><code>--render-report &lt;JSON&gt;</code></td><td>—</td><td>Rigenera <code>migration-report.html</code> partendo da un <code>migration-report.json</code> esistente.</td></tr>
@@ -1096,6 +1167,7 @@ footer {
   const panels = {
     crawl: $("panel-crawl"),
     checkfix: $("panel-checkfix"),
+    forms: $("panel-forms"),
     serve: $("panel-serve"),
     report: $("panel-report"),
   };
@@ -1228,6 +1300,14 @@ footer {
     $("cfNoStubs").checked = false;
     $("cfReportPath").value = "";
     $("cfLinkMode").value = "";
+
+    $("formsOutputDir").value = "./dist";
+    $("formsStatus").value = "draft";
+    $("formsApiUrl").value = "https://ecf.edysma.com";
+    $("formsNotify").value = "";
+    $("formsPrivacyUrl").value = "";
+    $("formsDryRun").checked = true;
+    $("formsUseEnvKey").checked = true;
 
     $("serveDir").value = "./dist";
     $("servePort").value = "8080";
@@ -1416,6 +1496,54 @@ footer {
         notes.push("Rileva automaticamente lo stile dei link (relative / root-relative) dal report JSON.");
       }
 
+    } else if (activeMode === "forms") {
+      groups.push({ flag: "--replace-forms" });
+
+      const outDir = $("formsOutputDir").value.trim() || "./dist";
+      groups.push({ flag: "--output", value: outDir });
+
+      const dryRun = $("formsDryRun").checked;
+      if (dryRun) {
+        groups.push({ flag: "--dry-run" });
+        notes.push("Modalità anteprima (--dry-run): mostra form estratti e JSON (validando su /preview se imposti ECF_API_KEY) senza modificare file.");
+      } else {
+        notes.push("Crea i form unici su ECF (con Idempotency-Key e cache forms-map.json) e sostituisce i <form> nell'HTML con lo snippet embed.");
+      }
+
+      const apiUrl = $("formsApiUrl").value.trim();
+      if (apiUrl && apiUrl !== "https://ecf.edysma.com") {
+        groups.push({ flag: "--forms-api-url", value: apiUrl });
+      }
+
+      const status = $("formsStatus").value;
+      if (status !== "draft") {
+        groups.push({ flag: "--forms-status", value: status });
+        notes.push("Pubblica immediatamente i form su ECF in stato 'active' (richiede scope forms:publish).");
+      } else {
+        notes.push("Crea i form in stato 'draft' così puoi rivederli dall'admin ECF prima di attivarli.");
+      }
+
+      const notifyRaw = $("formsNotify").value.trim();
+      if (notifyRaw) {
+        notifyRaw
+          .split(/[,\n]/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .forEach((email) => groups.push({ flag: "--forms-notify", value: email }));
+        notes.push("Abilita le notifiche email verso i destinatari indicati.");
+      }
+
+      const privacyUrl = $("formsPrivacyUrl").value.trim();
+      if (privacyUrl) {
+        groups.push({ flag: "--forms-privacy-url", value: privacyUrl });
+      }
+
+      if (!$("formsUseEnvKey").checked) {
+        groups.push({ flag: "--forms-api-key", value: "ecf_LA_TUA_CHIAVE" });
+      } else {
+        notes.push("Legge la chiave API dalla variabile d'ambiente ECF_API_KEY.");
+      }
+
     } else if (activeMode === "serve") {
       groups.push({ flag: "--serve" });
       const dir = $("serveDir").value.trim() || "./dist";
@@ -1439,9 +1567,22 @@ footer {
     const multi = $("multiLine").checked && groups.length > 1;
     const cont = platform === "win" ? " `" : " \\";
 
+    // Prefisso variabile d'ambiente ECF_API_KEY quando richiesto
+    let envPrefixPlain = "";
+    let envPrefixHtml = "";
+    if (activeMode === "forms" && $("formsUseEnvKey").checked) {
+      if (platform === "win") {
+        envPrefixPlain = "$env:ECF_API_KEY='ecf_LA_TUA_CHIAVE'; ";
+        envPrefixHtml = '<span class="tok-val">$env:ECF_API_KEY=\'ecf_LA_TUA_CHIAVE\';</span> ';
+      } else {
+        envPrefixPlain = "ECF_API_KEY='ecf_LA_TUA_CHIAVE' ";
+        envPrefixHtml = '<span class="tok-val">ECF_API_KEY=\'ecf_LA_TUA_CHIAVE\'</span> ';
+      }
+    }
+
     // Plain text per copia negli appunti
-    let plain = bin;
-    let html = '<span class="tok-bin">' + escapeHtml(bin) + "</span>";
+    let plain = envPrefixPlain + bin;
+    let html = envPrefixHtml + '<span class="tok-bin">' + escapeHtml(bin) + "</span>";
 
     groups.forEach((g) => {
       const qVal = g.value !== undefined ? quoteArg(g.value, platform) : null;
