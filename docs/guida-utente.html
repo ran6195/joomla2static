@@ -199,7 +199,7 @@ section.card h2 {
 /* Mode tabs */
 .mode-tabs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
   margin-bottom: 1.15rem;
 }
@@ -611,7 +611,7 @@ footer {
   <header class="hero">
     <div class="hero-top">
       <div>
-        <h1>joomla2static <span class="badge">v0.1.5</span> <span class="badge badge-ok">Guida Utente</span></h1>
+        <h1>joomla2static <span class="badge">v0.1.6</span> <span class="badge badge-ok">Guida Utente</span></h1>
         <p>Converti un sito Joomla in un sito statico puro (HTML, CSS, JS, immagini e font), pronto per qualsiasi hosting statico senza PHP né database. Usa il generatore qui sotto per costruire subito il comando esatto per le tue esigenze.</p>
       </div>
       <button type="button" class="icon-btn" id="themeToggle" title="Cambia tema chiaro/scuro">
@@ -646,12 +646,16 @@ footer {
         <strong>3. Form (API ECF)</strong>
         <span>Ricrea e sostituisce &lt;form&gt;</span>
       </button>
+      <button type="button" class="mode-tab" role="tab" data-mode="inject" aria-selected="false">
+        <strong>4. Inietta Codice</strong>
+        <span>GTM, script e snippet globali</span>
+      </button>
       <button type="button" class="mode-tab" role="tab" data-mode="serve" aria-selected="false">
-        <strong>4. Anteprima locale</strong>
+        <strong>5. Anteprima locale</strong>
         <span>Server HTTP integrato</span>
       </button>
       <button type="button" class="mode-tab" role="tab" data-mode="report" aria-selected="false">
-        <strong>5. Report HTML</strong>
+        <strong>6. Report HTML</strong>
         <span>Rigenera da JSON esistente</span>
       </button>
     </div>
@@ -764,7 +768,7 @@ footer {
 
               <div class="field">
                 <label for="userAgent">User-Agent personalizzato (<code>--user-agent</code>)</label>
-                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.5">
+                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.6">
                 <span class="hint">Lascia vuoto per il valore predefinito.</span>
               </div>
 
@@ -929,6 +933,40 @@ footer {
           </div>
         </div>
 
+        <!-- PANNELLO: INJECT SNIPPETS -->
+        <div id="panel-inject" class="hidden">
+          <div class="presets">
+            <span class="presets-label">Esempi:</span>
+            <button type="button" class="preset-btn" data-inject-preset="gtm">Google Tag Manager (&lt;head&gt; + &lt;body&gt;)</button>
+            <button type="button" class="preset-btn" data-inject-preset="footer">Script / Cookie banner in &lt;/body&gt;</button>
+          </div>
+          <div class="form-grid">
+            <div class="field full">
+              <label for="injectOutputDir">Cartella del sito statico (<code>--output</code>)</label>
+              <input type="text" id="injectOutputDir" value="./dist" placeholder="./arredobagnomira">
+              <span class="hint">Tutti i file HTML reali in questa cartella verranno aggiornati (salta automaticamente <code>migration-report.html</code> e gli stub di redirect).</span>
+            </div>
+
+            <div class="field full">
+              <label for="injectHeadFiles">File snippet prima di <code>&lt;/head&gt;</code> (<code>--inject-head</code>, uno per riga)</label>
+              <textarea id="injectHeadFiles" placeholder="Es: ./snippets/gtm-head.html" style="min-height: 52px;"></textarea>
+              <span class="hint">Ideale per Google Tag Manager (parte 1), GA4, Meta Pixel, CSS personalizzati.</span>
+            </div>
+
+            <div class="field full">
+              <label for="injectBodyStartFiles">File snippet subito dopo <code>&lt;body&gt;</code> (<code>--inject-body-start</code>, uno per riga)</label>
+              <textarea id="injectBodyStartFiles" placeholder="Es: ./snippets/gtm-body.html" style="min-height: 52px;"></textarea>
+              <span class="hint">Ideale per il blocco <code>&lt;noscript&gt;</code> di Google Tag Manager.</span>
+            </div>
+
+            <div class="field full">
+              <label for="injectBodyEndFiles">File snippet prima di <code>&lt;/body&gt;</code> (<code>--inject-body-end</code>, uno per riga)</label>
+              <textarea id="injectBodyEndFiles" placeholder="Es: ./snippets/cookie-banner.html" style="min-height: 52px;"></textarea>
+              <span class="hint">Ideale per widget chat, banner cookie o script JS globali. Rilanciando con file aggiornato sostituisce il blocco precedente senza duplicarlo; un file vuoto rimuove lo slot.</span>
+            </div>
+          </div>
+        </div>
+
         <!-- PANNELLO: SERVE -->
         <div id="panel-serve" class="hidden">
           <div class="form-grid">
@@ -1090,6 +1128,11 @@ footer {
       </article>
 
       <article class="feature-card">
+        <h3>Iniezione snippet globali (GTM / JS)</h3>
+        <p>Con <code>--inject-head</code>, <code>--inject-body-start</code> e <code>--inject-body-end</code> puoi applicare o aggiornare Google Tag Manager, analytics, cookie banner o chat su tutte le pagine HTML statiche in un comando solo (idempotente tramite marker, senza toccare stub o report).</p>
+      </article>
+
+      <article class="feature-card">
         <h3>Interruzione sicura &amp; Reportistica</h3>
         <p>Premendo <code>Ctrl+C</code> il crawl salva comunque il report parziale. Ogni esecuzione genera sia <code>migration-report.json</code> sia la dashboard navigabile <code>migration-report.html</code>.</p>
       </article>
@@ -1130,12 +1173,15 @@ footer {
           <tr><td><code>--forms-notify &lt;EMAIL&gt;</code></td><td>—</td><td>Email destinataria notifiche per i form creati (ripetibile).</td></tr>
           <tr><td><code>--forms-privacy-url &lt;URL&gt;</code></td><td>auto</td><td>URL Privacy Policy esplicito per campi <code>privacy_consent</code>.</td></tr>
           <tr><td><code>--dry-run</code></td><td><code>false</code></td><td>Anteprima per <code>--replace-forms</code>: estrae e valida (via <code>/preview</code> se chiave presente) senza creare né scrivere file.</td></tr>
+          <tr><td><code>--inject-head &lt;FILE&gt;</code></td><td>—</td><td>Inietta (o aggiorna) uno snippet HTML/JS prima di <code>&lt;/head&gt;</code> su tutte le pagine HTML in <code>--output</code> (ripetibile).</td></tr>
+          <tr><td><code>--inject-body-start &lt;FILE&gt;</code></td><td>—</td><td>Inietta (o aggiorna) uno snippet subito dopo <code>&lt;body&gt;</code> (es. <code>&lt;noscript&gt;</code> di Google Tag Manager, ripetibile).</td></tr>
+          <tr><td><code>--inject-body-end &lt;FILE&gt;</code></td><td>—</td><td>Inietta (o aggiorna) uno snippet prima di <code>&lt;/body&gt;</code> (es. banner cookie, chat, script JS, ripetibile).</td></tr>
           <tr><td><code>--serve</code></td><td><code>false</code></td><td>Avvia il server HTTP locale di anteprima per la cartella <code>--output</code>.</td></tr>
           <tr><td><code>--port &lt;PORT&gt;</code></td><td><code>8080</code></td><td>Porta TCP usata dal server di anteprima con <code>--serve</code>.</td></tr>
           <tr><td><code>--render-report &lt;JSON&gt;</code></td><td>—</td><td>Rigenera <code>migration-report.html</code> partendo da un <code>migration-report.json</code> esistente.</td></tr>
           <tr><td><code>--max-pages &lt;N&gt;</code></td><td>—</td><td>Limita il numero massimo di pagine HTML scaricate (utile per prove rapide).</td></tr>
           <tr><td><code>--timeout &lt;SEC&gt;</code></td><td><code>30</code></td><td>Timeout per singola richiesta HTTP in secondi.</td></tr>
-          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.5</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
+          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.6</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
           <tr><td><code>--report &lt;PATH&gt;</code></td><td><code>&lt;output&gt;/migration-report.json</code></td><td>Percorso personalizzato per il file report JSON (e relativo HTML).</td></tr>
           <tr><td><code>--no-report</code></td><td><code>false</code></td><td>Disabilita la generazione dei file di report.</td></tr>
           <tr><td><code>--no-progress</code></td><td><code>false</code></td><td>Disabilita la barra di avanzamento interattiva su terminale.</td></tr>
@@ -1172,7 +1218,7 @@ footer {
   </section>
 
   <footer>
-    joomla2static v0.1.5 — Guida utente interattiva offline (nessuna dipendenza esterna).
+    joomla2static v0.1.6 — Guida utente interattiva offline (nessuna dipendenza esterna).
   </footer>
 </div>
 
@@ -1219,6 +1265,7 @@ footer {
     crawl: $("panel-crawl"),
     checkfix: $("panel-checkfix"),
     forms: $("panel-forms"),
+    inject: $("panel-inject"),
     serve: $("panel-serve"),
     report: $("panel-report"),
   };
@@ -1276,7 +1323,24 @@ footer {
         origin = new URL(/^https?:\/\//i.test(siteVal) ? siteVal : "https://" + siteVal).origin;
       } catch (_) {}
 
-      // Reset base
+      // Preset rapidi iniezione snippet
+  document.querySelectorAll("[data-inject-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.dataset.injectPreset;
+      if (p === "gtm") {
+        $("injectHeadFiles").value = "./snippets/gtm-head.html";
+        $("injectBodyStartFiles").value = "./snippets/gtm-body.html";
+        $("injectBodyEndFiles").value = "";
+      } else if (p === "footer") {
+        $("injectHeadFiles").value = "";
+        $("injectBodyStartFiles").value = "";
+        $("injectBodyEndFiles").value = "./snippets/footer-script.html";
+      }
+      render();
+    });
+  });
+
+  // Reset base
       $("linkMode").value = "root-relative";
       $("concurrency").value = "4";
       $("delayMs").value = "0";
@@ -1324,6 +1388,23 @@ footer {
     });
   });
 
+  // Preset rapidi iniezione snippet
+  document.querySelectorAll("[data-inject-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.dataset.injectPreset;
+      if (p === "gtm") {
+        $("injectHeadFiles").value = "./snippets/gtm-head.html";
+        $("injectBodyStartFiles").value = "./snippets/gtm-body.html";
+        $("injectBodyEndFiles").value = "";
+      } else if (p === "footer") {
+        $("injectHeadFiles").value = "";
+        $("injectBodyStartFiles").value = "";
+        $("injectBodyEndFiles").value = "./snippets/footer-script.html";
+      }
+      render();
+    });
+  });
+
   // Reset
   $("resetBtn").addEventListener("click", () => {
     outputEditedManually = false;
@@ -1362,6 +1443,11 @@ footer {
     $("formsDryRun").checked = true;
     $("formsNoAutoStyle").checked = false;
     $("formsUseEnvKey").checked = true;
+
+    $("injectOutputDir").value = "./dist";
+    $("injectHeadFiles").value = "";
+    $("injectBodyStartFiles").value = "";
+    $("injectBodyEndFiles").value = "";
 
     $("serveDir").value = "./dist";
     $("servePort").value = "8080";
@@ -1621,6 +1707,42 @@ footer {
       } else {
         notes.push("Legge la chiave API dalla variabile d'ambiente ECF_API_KEY.");
       }
+
+    } else if (activeMode === "inject") {
+      const headFiles = $("injectHeadFiles")
+        .value.split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const bodyStartFiles = $("injectBodyStartFiles")
+        .value.split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const bodyEndFiles = $("injectBodyEndFiles")
+        .value.split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      if (headFiles.length === 0 && bodyStartFiles.length === 0 && bodyEndFiles.length === 0) {
+        warnings.push("Indica almeno un file snippet (--inject-head, --inject-body-start o --inject-body-end).");
+      }
+
+      headFiles.forEach((f) => groups.push({ flag: "--inject-head", value: f }));
+      bodyStartFiles.forEach((f) => groups.push({ flag: "--inject-body-start", value: f }));
+      bodyEndFiles.forEach((f) => groups.push({ flag: "--inject-body-end", value: f }));
+
+      const outDir = $("injectOutputDir").value.trim() || "./dist";
+      groups.push({ flag: "--output", value: outDir });
+
+      if (headFiles.length > 0) {
+        notes.push("Inietta/aggiorna " + headFiles.length + " file snippet prima di </head>.");
+      }
+      if (bodyStartFiles.length > 0) {
+        notes.push("Inietta/aggiorna " + bodyStartFiles.length + " file snippet subito dopo <body>.");
+      }
+      if (bodyEndFiles.length > 0) {
+        notes.push("Inietta/aggiorna " + bodyEndFiles.length + " file snippet prima di </body>.");
+      }
+      notes.push("Operazione idempotente tramite marker HTML (salta migration-report.html e stub redirect).");
 
     } else if (activeMode === "serve") {
       groups.push({ flag: "--serve" });

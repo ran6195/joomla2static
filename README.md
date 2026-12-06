@@ -11,6 +11,7 @@ Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostr
 - **Verifica locale offline (`--check`)**: scansiona tutti i file HTML e CSS nella cartella di output verificando che ogni link interno e asset (`href`, `src`, `srcset`, `data-src`, `data-sources`, CSS `url(...)` / `@import`) esista su disco; segnala eventuali 404 locali, distingue i redirect risolvibili con `--fix-redirects` dai 404 già presenti sul sito sorgente ed esce con exit code `1` se rileva link rotti.
 - **Riparazione redirect offline (`--fix-redirects`)**: applica la riscrittura dei link e la generazione degli stub su cartelle già scaricate leggendo i redirect interni da `migration-report.json` (rileva automaticamente `link_mode` dal report ed è combinabile con `--check`).
 - **Migrazione automatica dei `<form>` via API ECF (`--replace-forms`)**: estrae i campi dei moduli di contatto (escludendo login/ricerche/hidden), deduplica i form identici tra pagine, rileva automaticamente lo stile del sito (colori, `border-radius`, Google Font) per `style.theme` (disattivabile con `--no-auto-style`), li crea e pubblica via API REST ECF (`status: "active"` di default, oppure `--forms-status draft`, con `Idempotency-Key` e cache `forms-map.json`) e sostituisce i `<form>` con lo snippet embed + `embed.js`. Supporta `--dry-run` (con validazione `/api/v1/forms/preview`).
+- **Iniezione snippet HTML/JS globali (`--inject-head`, `--inject-body-start`, `--inject-body-end`)**: inietta o aggiorna in modo idempotente codice di template (es. Google Tag Manager, GA4, banner cookie, chat) su tutte le pagine HTML di `--output` (saltando `migration-report.html` e gli stub di redirect). Passando un file vuoto per uno slot rimuove il blocco precedentemente iniettato.
 - **Reportistica JSON + HTML**: genera automaticamente `migration-report.json` e `migration-report.html` (con pagine con `<form>`, link rotti + referrer, redirect ed endpoint dinamici).
 - **Server statico di preview integrato**: `--serve --output ./dist --port 8080`.
 
@@ -46,6 +47,12 @@ cargo build --release
 # Aggiunge una pagina orfana (es. thank-you page) a una cartella già scaricata senza rifare il crawl
 ./target/release/joomla2static --add-url /grazie.html --output ./dist
 
+# Inietta Google Tag Manager (o altri script globali) su tutte le pagine HTML della cartella
+./target/release/joomla2static \
+  --inject-head ./gtm-head.html \
+  --inject-body-start ./gtm-body.html \
+  --output ./dist
+
 # Anteprima estrazione e validazione form tramite API ECF (senza modificare nulla)
 ECF_API_KEY="ecf_..." ./target/release/joomla2static \
   --replace-forms --dry-run --output ./dist
@@ -71,4 +78,4 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 Apri [docs/guida-utente.html](docs/guida-utente.html) direttamente nel browser (funziona completamente offline) per consultare la guida completa e usare il **generatore interattivo di riga di comando**.
 
 ## Build multi-piattaforma (GitHub Actions)
-Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.5 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.
+Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.6 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.

@@ -6,6 +6,7 @@ pub mod crawler;
 pub mod downloader;
 pub mod error;
 pub mod forms_api;
+pub mod injector;
 pub mod parser;
 pub mod redirects;
 pub mod reporter;

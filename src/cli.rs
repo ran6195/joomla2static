@@ -47,7 +47,7 @@ pub enum EcfFormStatus {
 )]
 pub struct CliArgs {
     /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
-    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "replace_forms", "extra_urls"])]
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end"])]
     pub url: Option<String>,
 
     /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
@@ -99,6 +99,18 @@ pub struct CliArgs {
     /// Preview mode for `--replace-forms`: extract forms and validate without creating or modifying files.
     #[arg(long, default_value_t = false)]
     pub dry_run: bool,
+
+    /// Inject an HTML/JS snippet file before `</head>` on every HTML page in `--output`. Can be repeated.
+    #[arg(long = "inject-head", value_name = "FILE")]
+    pub inject_head: Vec<PathBuf>,
+
+    /// Inject an HTML/JS snippet file right after `<body>` on every HTML page in `--output`. Can be repeated.
+    #[arg(long = "inject-body-start", value_name = "FILE")]
+    pub inject_body_start: Vec<PathBuf>,
+
+    /// Inject an HTML/JS snippet file before `</body>` on every HTML page in `--output`. Can be repeated.
+    #[arg(long = "inject-body-end", value_name = "FILE")]
+    pub inject_body_end: Vec<PathBuf>,
 
     /// Start a local static preview web server for `--output` instead of crawling.
     #[arg(long, default_value_t = false)]

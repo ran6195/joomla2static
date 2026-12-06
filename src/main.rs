@@ -16,16 +16,21 @@ use joomla2static::crawler::{
 use joomla2static::forms_api::{
     ReplaceFormsConfig, print_replace_forms_summary, replace_forms_in_site,
 };
+use joomla2static::injector::{InjectConfig, inject_snippets_in_site, print_inject_summary};
 use joomla2static::redirects::{fix_redirects_from_report, print_redirect_fix_summary};
 use joomla2static::reporter::{print_terminal_summary, render_html_from_json_file};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<ExitCode> {
     let args = CliArgs::parse();
+    let has_inject = !args.inject_head.is_empty()
+        || !args.inject_body_start.is_empty()
+        || !args.inject_body_end.is_empty();
     let offline_mode = args.serve
         || args.render_report.is_some()
         || (args.url.is_none()
             && (!args.extra_urls.is_empty()
+                || has_inject
                 || args.check
                 || args.fix_redirects
                 || args.replace_forms));
@@ -49,9 +54,10 @@ async fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    // Post-crawl maintenance mode (--add-url, --fix-redirects, --replace-forms, and/or --check without --url).
+    // Post-crawl maintenance mode (--add-url, --fix-redirects, --replace-forms, --inject-*, and/or --check without --url).
     if args.url.is_none()
         && (!args.extra_urls.is_empty()
+            || has_inject
             || args.fix_redirects
             || args.replace_forms
             || args.check)
@@ -98,6 +104,12 @@ async fn main() -> anyhow::Result<ExitCode> {
             print_replace_forms_summary(&forms_summary);
         }
 
+        if has_inject {
+            let inject_cfg = build_inject_config(&args);
+            let inject_summary = inject_snippets_in_site(&inject_cfg).await?;
+            print_inject_summary(&inject_summary);
+        }
+
         if args.check {
             let check_report = check_static_site(&args.output, args.report.as_deref()).await?;
             print_check_report(&check_report);
@@ -120,6 +132,11 @@ async fn main() -> anyhow::Result<ExitCode> {
     } else {
         None
     };
+    let post_inject_cfg = if has_inject {
+        Some(build_inject_config(&args))
+    } else {
+        None
+    };
 
     let config = Config::try_from(args).context("invalid CLI configuration")?;
 
@@ -139,6 +156,11 @@ async fn main() -> anyhow::Result<ExitCode> {
         print_replace_forms_summary(&forms_summary);
     }
 
+    if let Some(inject_cfg) = post_inject_cfg {
+        let inject_summary = inject_snippets_in_site(&inject_cfg).await?;
+        print_inject_summary(&inject_summary);
+    }
+
     if run_post_check {
         let check_report =
             check_static_site(&config.output_dir, config.report_path.as_deref()).await?;
@@ -149,6 +171,15 @@ async fn main() -> anyhow::Result<ExitCode> {
     }
 
     Ok(ExitCode::SUCCESS)
+}
+
+fn build_inject_config(args: &CliArgs) -> InjectConfig {
+    InjectConfig {
+        output_dir: args.output.clone(),
+        head_files: args.inject_head.clone(),
+        body_start_files: args.inject_body_start.clone(),
+        body_end_files: args.inject_body_end.clone(),
+    }
 }
 
 fn build_replace_forms_config(args: &CliArgs) -> ReplaceFormsConfig {
