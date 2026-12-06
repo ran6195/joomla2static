@@ -17,12 +17,13 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 use url::Url;
 
-use crate::cli::EcfFormStatus;
+use crate::cli::{EcfFormStatus, LinkMode};
 use crate::error::{AppError, AppResult};
 use crate::parser::decode_html_entities;
 use crate::redirects::is_redirect_stub_bytes;
 use crate::reporter::MigrationReport;
 use crate::theme_extractor::extract_site_theme;
+use crate::url_utils::{LocalRef, is_same_site, resolve_local_ref, to_rewritten_url};
 
 /// Default base URL for the ECF REST API.
 pub const DEFAULT_ECF_API_URL: &str = "https://ecf.edysma.com";
@@ -157,6 +158,8 @@ impl EcfThemeInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EcfStyleInput {
     pub theme: EcfThemeInput,
+    #[serde(rename = "customCss", skip_serializing_if = "Option::is_none")]
+    pub custom_css: Option<String>,
 }
 
 /// Request body for `POST /api/v1/forms` and `POST /api/v1/forms/preview`.
@@ -792,11 +795,15 @@ struct RawExtractedForm {
     form_index: usize,
     id: Option<String>,
     name: Option<String>,
+    form_class: Option<String>,
     action: Option<String>,
     method: String,
     labels_by_for: HashMap<String, LabelInfo>,
     controls: Vec<RawControl>,
     submit_label: Option<String>,
+    submit_class: Option<String>,
+    has_heading: bool,
+    has_input_icons: bool,
     privacy_links: Vec<(String, String)>,
 }
 
@@ -819,6 +826,7 @@ enum RawControlKind {
         pattern: Option<String>,
     },
     Textarea {
+        minlength: Option<u32>,
         maxlength: Option<u32>,
     },
     Select {
@@ -868,6 +876,27 @@ struct ActiveLink {
     text: String,
 }
 
+#[derive(Default, Clone)]
+struct ValidationHints {
+    required: bool,
+    is_email: bool,
+    min_length: Option<u32>,
+    max_length: Option<u32>,
+}
+
+impl ValidationHints {
+    fn merge_from(&mut self, other: &Self) {
+        self.required |= other.required;
+        self.is_email |= other.is_email;
+        if self.min_length.is_none() {
+            self.min_length = other.min_length;
+        }
+        if self.max_length.is_none() {
+            self.max_length = other.max_length;
+        }
+    }
+}
+
 #[derive(Default)]
 struct ExtractionState {
     page_title: String,
@@ -879,6 +908,7 @@ struct ExtractionState {
     active_option: Option<ActiveOption>,
     active_submit_button: Option<String>,
     active_link: Option<ActiveLink>,
+    wrapper_stack: Vec<ValidationHints>,
 }
 
 fn on_end<F>(el: &mut Element<'_, '_>, f: F)
@@ -886,6 +916,98 @@ where
     F: FnOnce(&mut EndTag<'_>) -> Result<(), Box<dyn std::error::Error + Send + Sync>> + 'static,
 {
     let _ = el.on_end_tag(Box::new(f));
+}
+
+fn has_class_token(class_attr: Option<&str>, target: &str) -> bool {
+    class_attr.is_some_and(|cls| {
+        cls.split_ascii_whitespace()
+            .any(|tok| tok.eq_ignore_ascii_case(target))
+    })
+}
+
+fn extract_control_validation(
+    el: &Element<'_, '_>,
+    wrapper_stack: &[ValidationHints],
+) -> ValidationHints {
+    let mut hints = ValidationHints::default();
+
+    for w in wrapper_stack {
+        hints.merge_from(w);
+    }
+
+    if el.has_attribute("required")
+        || el
+            .get_attribute("aria-required")
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        || el.get_attribute("data-required").is_some_and(|v| {
+            let l = v.trim().to_ascii_lowercase();
+            matches!(l.as_str(), "true" | "1" | "yes")
+        })
+        || has_class_token(el.get_attribute("class").as_deref(), "required")
+    {
+        hints.required = true;
+    }
+
+    if let Some(raw_rules) = el.get_attribute("data-validationrules") {
+        hints.merge_from(&parse_chronoforms_validation_rules(&raw_rules));
+    }
+
+    hints
+}
+
+/// Parses ChronoForms / Semantic UI `data-validationrules` JSON payloads such as:
+/// `{"identifier":"phone","rules":[{"type":"minLength[6]"},{"type":"maxLength[18]"},{"type":"required"}]}`.
+fn parse_chronoforms_validation_rules(raw: &str) -> ValidationHints {
+    let mut hints = ValidationHints::default();
+    let decoded = decode_html_entities(raw);
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&decoded) else {
+        return hints;
+    };
+    let Some(rules) = value.get("rules").and_then(serde_json::Value::as_array) else {
+        return hints;
+    };
+
+    for rule in rules {
+        let Some(rule_type) = rule.get("type").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let lower = rule_type.trim().to_ascii_lowercase();
+        if matches!(lower.as_str(), "required" | "empty" | "checked")
+            || lower.starts_with("mincount[")
+        {
+            hints.required = true;
+        } else if lower == "email" {
+            hints.is_email = true;
+        } else if let Some(num) = lower
+            .strip_prefix("minlength[")
+            .and_then(|s| s.strip_suffix(']'))
+            .and_then(|s| s.trim().parse::<u32>().ok())
+        {
+            hints.min_length = Some(num);
+        } else if let Some(num) = lower
+            .strip_prefix("maxlength[")
+            .and_then(|s| s.strip_suffix(']'))
+            .and_then(|s| s.trim().parse::<u32>().ok())
+        {
+            hints.max_length = Some(num);
+        }
+    }
+
+    hints
+}
+
+fn has_required_asterisk(ctrl: &RawControl, label_info: Option<&LabelInfo>) -> bool {
+    if let Some(info) = label_info
+        && info.text.trim().ends_with('*')
+    {
+        return true;
+    }
+    if let Some(ref ph) = ctrl.placeholder
+        && ph.trim().ends_with('*')
+    {
+        return true;
+    }
+    false
 }
 
 fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<ExtractedPageForms> {
@@ -904,6 +1026,9 @@ fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<
     let st_button_txt = Rc::clone(&state);
     let st_link = Rc::clone(&state);
     let st_link_txt = Rc::clone(&state);
+    let st_heading = Rc::clone(&state);
+    let st_icon = Rc::clone(&state);
+    let st_wrapper = Rc::clone(&state);
 
     let mut rewriter = HtmlRewriter::new(
         Settings {
@@ -922,6 +1047,7 @@ fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<
                         form_index,
                         id: clean_attr(el.get_attribute("id")),
                         name: clean_attr(el.get_attribute("name")),
+                        form_class: clean_attr(el.get_attribute("class")),
                         action: clean_attr(el.get_attribute("action")),
                         method: el
                             .get_attribute("method")
@@ -940,6 +1066,7 @@ fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<
                         st.active_option = None;
                         st.active_submit_button = None;
                         st.active_link = None;
+                        st.wrapper_stack.clear();
                         if let Some(finished) = st.current_form.take() {
                             st.forms.push(finished);
                         }
@@ -1043,14 +1170,27 @@ fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<
                         .to_ascii_lowercase();
 
                     if input_type == "submit" {
-                        if let Some(val) = clean_attr(el.get_attribute("value"))
-                            && let Some(ref mut form) = st.current_form
-                            && form.submit_label.is_none()
-                        {
-                            form.submit_label = Some(val);
+                        if let Some(ref mut form) = st.current_form {
+                            if let Some(val) = clean_attr(el.get_attribute("value"))
+                                && form.submit_label.is_none()
+                            {
+                                form.submit_label = Some(val);
+                            }
+                            if let Some(cls) = clean_attr(el.get_attribute("class"))
+                                && form.submit_class.is_none()
+                            {
+                                form.submit_class = Some(cls);
+                            }
                         }
                         return Ok(());
                     }
+
+                    let hints = extract_control_validation(el, &st.wrapper_stack);
+                    let effective_type = if hints.is_email && input_type == "text" {
+                        "email".to_string()
+                    } else {
+                        input_type
+                    };
 
                     let ctrl = RawControl {
                         name: clean_attr(el.get_attribute("name")),
@@ -1058,19 +1198,18 @@ fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<
                         placeholder: clean_attr(el.get_attribute("placeholder")),
                         aria_label: clean_attr(el.get_attribute("aria-label")),
                         title: clean_attr(el.get_attribute("title")),
-                        required: el.has_attribute("required")
-                            || el
-                                .get_attribute("aria-required")
-                                .is_some_and(|v| v.eq_ignore_ascii_case("true")),
+                        required: hints.required,
                         disabled: el.has_attribute("disabled"),
                         implicit_label: None,
                         kind: RawControlKind::Input {
-                            input_type,
+                            input_type: effective_type,
                             value: clean_attr(el.get_attribute("value")),
                             min: clean_attr(el.get_attribute("min")),
                             max: clean_attr(el.get_attribute("max")),
-                            minlength: parse_u32_attr(el.get_attribute("minlength")),
-                            maxlength: parse_u32_attr(el.get_attribute("maxlength")),
+                            minlength: parse_u32_attr(el.get_attribute("minlength"))
+                                .or(hints.min_length),
+                            maxlength: parse_u32_attr(el.get_attribute("maxlength"))
+                                .or(hints.max_length),
                             pattern: clean_attr(el.get_attribute("pattern")),
                         },
                     };
@@ -1089,20 +1228,21 @@ fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<
                     if st.current_form.is_none() {
                         return Ok(());
                     }
+                    let hints = extract_control_validation(el, &st.wrapper_stack);
                     let ctrl = RawControl {
                         name: clean_attr(el.get_attribute("name")),
                         id: clean_attr(el.get_attribute("id")),
                         placeholder: clean_attr(el.get_attribute("placeholder")),
                         aria_label: clean_attr(el.get_attribute("aria-label")),
                         title: clean_attr(el.get_attribute("title")),
-                        required: el.has_attribute("required")
-                            || el
-                                .get_attribute("aria-required")
-                                .is_some_and(|v| v.eq_ignore_ascii_case("true")),
+                        required: hints.required,
                         disabled: el.has_attribute("disabled") || el.has_attribute("readonly"),
                         implicit_label: None,
                         kind: RawControlKind::Textarea {
-                            maxlength: parse_u32_attr(el.get_attribute("maxlength")),
+                            minlength: parse_u32_attr(el.get_attribute("minlength"))
+                                .or(hints.min_length),
+                            maxlength: parse_u32_attr(el.get_attribute("maxlength"))
+                                .or(hints.max_length),
                         },
                     };
                     if let Some(ref mut form) = st.current_form {
@@ -1119,16 +1259,14 @@ fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<
                     if st.current_form.is_none() {
                         return Ok(());
                     }
+                    let hints = extract_control_validation(el, &st.wrapper_stack);
                     let ctrl = RawControl {
                         name: clean_attr(el.get_attribute("name")),
                         id: clean_attr(el.get_attribute("id")),
                         placeholder: clean_attr(el.get_attribute("placeholder")),
                         aria_label: clean_attr(el.get_attribute("aria-label")),
                         title: clean_attr(el.get_attribute("title")),
-                        required: el.has_attribute("required")
-                            || el
-                                .get_attribute("aria-required")
-                                .is_some_and(|v| v.eq_ignore_ascii_case("true")),
+                        required: hints.required,
                         disabled: el.has_attribute("disabled"),
                         implicit_label: None,
                         kind: RawControlKind::Select {
@@ -1200,6 +1338,12 @@ fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<
                         .trim()
                         .to_ascii_lowercase();
                     if btn_type == "submit" {
+                        if let Some(cls) = clean_attr(el.get_attribute("class"))
+                            && let Some(ref mut form) = st.current_form
+                            && form.submit_class.is_none()
+                        {
+                            form.submit_class = Some(cls);
+                        }
                         st.active_submit_button = Some(String::new());
                         let st_end = Rc::clone(&st_button);
                         on_end(el, move |_| {
@@ -1225,6 +1369,45 @@ fn extract_forms_from_html(html_bytes: &[u8], doc_rel_path: &Path) -> AppResult<
                     }
                     Ok(())
                 }),
+                element!("form h1, form h2, form h3, form h4, form legend", move |_| {
+                    if let Some(ref mut form) = st_heading.borrow_mut().current_form {
+                        form.has_heading = true;
+                    }
+                    Ok(())
+                }),
+                element!(
+                    "form .uk-form-icon, form [uk-icon], form .input-group-text",
+                    move |_| {
+                        if let Some(ref mut form) = st_icon.borrow_mut().current_form {
+                            form.has_input_icons = true;
+                        }
+                        Ok(())
+                    }
+                ),
+                element!(
+                    "form div[data-validationrules], form p[data-validationrules], form li[data-validationrules], form fieldset[data-validationrules], form div.required, form p.required, form li.required, form fieldset.required",
+                    move |el| {
+                        let mut st = st_wrapper.borrow_mut();
+                        if st.current_form.is_none() {
+                            return Ok(());
+                        }
+                        let mut hints = ValidationHints::default();
+                        if let Some(raw_rules) = el.get_attribute("data-validationrules") {
+                            hints.merge_from(&parse_chronoforms_validation_rules(&raw_rules));
+                        }
+                        if has_class_token(el.get_attribute("class").as_deref(), "required") {
+                            hints.required = true;
+                        }
+                        st.wrapper_stack.push(hints);
+
+                        let st_end = Rc::clone(&st_wrapper);
+                        on_end(el, move |_| {
+                            st_end.borrow_mut().wrapper_stack.pop();
+                            Ok(())
+                        });
+                        Ok(())
+                    }
+                ),
             ],
             ..Settings::new()
         },
@@ -1335,7 +1518,8 @@ fn build_ecf_payload(
     // Pre-group radio and non-privacy checkbox inputs that share the same `name`.
     let mut grouped_handled: HashSet<String> = HashSet::new();
 
-    let form_privacy_fallback = find_form_privacy_link(form, site_ctx.start_url.as_ref());
+    let form_privacy_fallback =
+        find_form_privacy_link(form, site_ctx.start_url.as_ref(), rel_path);
 
     for (idx, ctrl) in form.controls.iter().enumerate() {
         if !is_visible_usable_control(ctrl) {
@@ -1426,6 +1610,7 @@ fn build_ecf_payload(
                             form_privacy_fallback.as_ref(),
                             default_privacy_url,
                             site_ctx.start_url.as_ref(),
+                            rel_path,
                         );
                         let key = unique_snake_key(raw_name, &lbl_text, &mut used_keys);
                         if let Some((link_url, link_text)) = resolved_privacy_url {
@@ -1526,6 +1711,7 @@ fn build_ecf_payload(
                 let key = unique_snake_key(raw_name, &label, &mut used_keys);
                 let (ecf_type, inferred_icon) =
                     infer_input_type_and_icon(input_type, &key, &label, ctrl.placeholder.as_deref());
+                let is_required = ctrl.required || has_required_asterisk(ctrl, label_info.as_ref());
 
                 let mut validation = EcfFieldValidation {
                     min: min.clone(),
@@ -1533,7 +1719,11 @@ fn build_ecf_payload(
                     min_length: *minlength,
                     max_length: *maxlength,
                     regex: pattern.clone(),
-                    icon: inferred_icon.map(ToOwned::to_owned),
+                    icon: if form.has_input_icons {
+                        inferred_icon.map(ToOwned::to_owned)
+                    } else {
+                        None
+                    },
                     ..EcfFieldValidation::default()
                 };
                 if ecf_type != "number" && ecf_type != "date" {
@@ -1545,7 +1735,7 @@ fn build_ecf_payload(
                     key,
                     label: truncate_chars(&label, 190),
                     field_type: ecf_type.to_string(),
-                    required: ctrl.required,
+                    required: is_required,
                     placeholder: ctrl.placeholder.as_deref().map(|p| truncate_chars(p, 190)),
                     options: None,
                     validation: if validation.is_empty() {
@@ -1556,21 +1746,30 @@ fn build_ecf_payload(
                     sort_order: fields.len(),
                 });
             }
-            RawControlKind::Textarea { maxlength } => {
+            RawControlKind::Textarea {
+                minlength,
+                maxlength,
+            } => {
                 let label = derive_control_label(ctrl, label_info.as_ref());
                 let key = unique_snake_key(raw_name, &label, &mut used_keys);
-                let validation = maxlength.map(|m| EcfFieldValidation {
-                    max_length: Some(m),
+                let is_required = ctrl.required || has_required_asterisk(ctrl, label_info.as_ref());
+                let validation = EcfFieldValidation {
+                    min_length: *minlength,
+                    max_length: *maxlength,
                     ..EcfFieldValidation::default()
-                });
+                };
                 fields.push(EcfFieldInput {
                     key,
                     label: truncate_chars(&label, 190),
                     field_type: "textarea".to_string(),
-                    required: ctrl.required,
+                    required: is_required,
                     placeholder: ctrl.placeholder.as_deref().map(|p| truncate_chars(p, 190)),
                     options: None,
-                    validation,
+                    validation: if validation.is_empty() {
+                        None
+                    } else {
+                        Some(validation)
+                    },
                     sort_order: fields.len(),
                 });
             }
@@ -1614,11 +1813,12 @@ fn build_ecf_payload(
                 }
                 let label = derive_control_label(ctrl, label_info.as_ref());
                 let key = unique_snake_key(raw_name, &label, &mut used_keys);
+                let is_required = ctrl.required || has_required_asterisk(ctrl, label_info.as_ref());
                 fields.push(EcfFieldInput {
                     key,
                     label: truncate_chars(&label, 190),
                     field_type: "select".to_string(),
-                    required: ctrl.required,
+                    required: is_required,
                     placeholder: select_placeholder.as_deref().map(|p| truncate_chars(p, 190)),
                     options: Some(ecf_options),
                     validation: None,
@@ -1633,15 +1833,36 @@ fn build_ecf_payload(
     }
 
     let form_name = derive_form_name(form, page_title, rel_path, site_ctx.site_host.as_deref());
+    let layout = detect_form_layout(form);
+
     let mut merged_theme = site_theme.cloned().unwrap_or_default();
     if let Some(ref lbl) = form.submit_label {
-        merged_theme.submit_label = Some(truncate_chars(lbl, 60));
+        let sanitized = collapse_whitespace(
+            &lbl.replace([';', '{', '}', '<', '>'], ""),
+        );
+        if !sanitized.is_empty() {
+            merged_theme.submit_label = Some(truncate_chars(&sanitized, 60));
+        }
     }
-    let style = if merged_theme.is_empty() {
+    if config.auto_style
+        && layout.is_semantic_ui
+        && merged_theme.radius.as_deref().is_none_or(|r| r == "0px")
+    {
+        merged_theme.radius = Some("4px".to_string());
+    }
+
+    let custom_css = if config.auto_style {
+        Some(build_matching_custom_css(&layout, !form.has_heading))
+    } else {
+        None
+    };
+
+    let style = if merged_theme.is_empty() && custom_css.is_none() {
         None
     } else {
         Some(EcfStyleInput {
             theme: merged_theme,
+            custom_css,
         })
     };
 
@@ -1664,11 +1885,7 @@ fn build_ecf_payload(
 
     Some(EcfFormCreateRequest {
         name: truncate_chars(&form_name, 190),
-        description: Some(format!(
-            "Migrato automaticamente da {} ({})",
-            site_ctx.site_host.as_deref().unwrap_or("sito statico"),
-            rel_path.display()
-        )),
+        description: None,
         status: status_str,
         style,
         notify_enabled,
@@ -1676,6 +1893,119 @@ fn build_ecf_payload(
         notify_reply_to_field,
         fields,
     })
+}
+
+#[derive(Debug, Default)]
+struct DetectedFormLayout {
+    placeholder_only_inputs: bool,
+    full_width_submit: bool,
+    large_submit: bool,
+    is_semantic_ui: bool,
+}
+
+fn detect_form_layout(form: &RawExtractedForm) -> DetectedFormLayout {
+    let mut text_like_total = 0usize;
+    let mut placeholder_without_label = 0usize;
+
+    for ctrl in &form.controls {
+        if !is_visible_usable_control(ctrl) {
+            continue;
+        }
+        let is_text_like = match &ctrl.kind {
+            RawControlKind::Textarea { .. } => true,
+            RawControlKind::Input { input_type, .. } => {
+                !matches!(input_type.as_str(), "checkbox" | "radio")
+            }
+            RawControlKind::Select { .. } => false,
+        };
+        if is_text_like {
+            text_like_total += 1;
+            let has_label = resolve_label_info(form, ctrl).is_some();
+            if !has_label && ctrl.placeholder.is_some() {
+                placeholder_without_label += 1;
+            }
+        }
+    }
+
+    let placeholder_only_inputs =
+        text_like_total >= 2 && placeholder_without_label * 4 >= text_like_total * 3;
+
+    let submit_tokens: Vec<String> = form
+        .submit_class
+        .as_deref()
+        .unwrap_or("")
+        .split_ascii_whitespace()
+        .map(|s| s.to_ascii_lowercase())
+        .collect();
+
+    let full_width_submit = submit_tokens.iter().any(|t| {
+        matches!(
+            t.as_str(),
+            "uk-width-1-1" | "w-100" | "btn-block" | "fluid" | "full-width" | "width-full" | "col-12"
+        )
+    });
+    let large_submit = submit_tokens
+        .iter()
+        .any(|t| matches!(t.as_str(), "uk-button-large" | "btn-lg" | "large"));
+
+    let form_tokens: Vec<String> = form
+        .form_class
+        .as_deref()
+        .unwrap_or("")
+        .split_ascii_whitespace()
+        .map(|s| s.to_ascii_lowercase())
+        .collect();
+    let is_semantic_ui = form_tokens.iter().any(|t| t == "g3-form")
+        || (form_tokens.iter().any(|t| t == "ui") && form_tokens.iter().any(|t| t == "form"));
+
+    DetectedFormLayout {
+        placeholder_only_inputs,
+        full_width_submit,
+        large_submit,
+        is_semantic_ui,
+    }
+}
+
+fn build_matching_custom_css(layout: &DetectedFormLayout, hide_title: bool) -> String {
+    let mut rules: Vec<&str> = Vec::new();
+
+    // Integrate cleanly into the host page without an extra outer card/frame.
+    rules.push(".ecf-form{border:0;box-shadow:none;padding:0;background:transparent;}");
+
+    if hide_title {
+        rules.push(".ecf-title,.ecf-description{display:none;}");
+    } else {
+        rules.push(".ecf-description{display:none;}");
+    }
+
+    rules.push(".ecf-fields{gap:14px;}");
+    rules.push(".ecf-input,.ecf-textarea,.ecf-select{padding:11px 14px;font-size:0.95rem;}");
+    rules.push(".ecf-textarea{min-height:115px;}");
+
+    if layout.placeholder_only_inputs {
+        rules.push(
+            ".ecf-field-text .ecf-label,.ecf-field-email .ecf-label,.ecf-field-textarea .ecf-label,.ecf-field-number .ecf-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}",
+        );
+    }
+
+    // Keep privacy link aligned with the site typography instead of raw browser #0000ee blue.
+    rules.push(".ecf-field-privacy_consent{margin-top:6px;}");
+    rules.push(".ecf-field-privacy_consent a{color:inherit;text-decoration:underline;}");
+
+    if layout.full_width_submit {
+        rules.push(".ecf-actions{display:flex;justify-content:center;margin-top:16px;}");
+        if layout.large_submit {
+            rules.push(
+                ".ecf-submit{width:100%;padding:15px 24px;letter-spacing:0.06em;font-weight:500;}",
+            );
+        } else {
+            rules.push(".ecf-submit{width:100%;padding:12px 24px;font-weight:500;}");
+        }
+    } else if layout.large_submit {
+        rules.push(".ecf-submit{padding:14px 28px;font-weight:500;}");
+    }
+
+    rules.join("\n")
 }
 
 fn infer_input_type_and_icon(
@@ -1847,18 +2177,19 @@ fn derive_form_name(
 fn find_form_privacy_link(
     form: &RawExtractedForm,
     base_url: Option<&Url>,
+    doc_rel_path: &Path,
 ) -> Option<(String, String)> {
     for (href, text) in &form.privacy_links {
         let hay = format!("{} {}", href.to_ascii_lowercase(), text.to_ascii_lowercase());
         if (hay.contains("privacy") || hay.contains("informativa") || hay.contains("cookie"))
-            && let Some(abs) = to_absolute_http_url(href, base_url)
+            && let Some(norm) = normalize_privacy_link_url(href, base_url, doc_rel_path)
         {
             let label = if text.is_empty() {
                 "Informativa Privacy".to_string()
             } else {
                 text.clone()
             };
-            return Some((abs, label));
+            return Some((norm, label));
         }
     }
     None
@@ -1869,17 +2200,18 @@ fn resolve_privacy_url_for_field(
     form_fallback: Option<&(String, String)>,
     default_privacy_url: Option<&str>,
     base_url: Option<&Url>,
+    doc_rel_path: &Path,
 ) -> Option<(String, String)> {
     if let Some(info) = label_info
         && let Some(ref href) = info.link_href
-        && let Some(abs) = to_absolute_http_url(href, base_url)
+        && let Some(norm) = normalize_privacy_link_url(href, base_url, doc_rel_path)
     {
         let text = info
             .link_text
             .clone()
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "Informativa Privacy".to_string());
-        return Some((abs, text));
+        return Some((norm, text));
     }
     if let Some(found) = form_fallback {
         return Some(found.clone());
@@ -1887,23 +2219,74 @@ fn resolve_privacy_url_for_field(
     default_privacy_url.map(|u| (u.to_string(), "Informativa Privacy".to_string()))
 }
 
-fn to_absolute_http_url(raw: &str, base_url: Option<&Url>) -> Option<String> {
+/// Normalizes a privacy policy link for ECF `privacy_consent`:
+/// - Same-site URLs and relative paths are normalized to a clean root-relative path (e.g. `/privacy.html`)
+///   so the embedded form always links to the current site (localhost, staging, or new domain).
+/// - External URLs (e.g. `https://www.iubenda.com/...`) are kept as absolute `http(s)` URLs.
+fn normalize_privacy_link_url(
+    raw: &str,
+    base_url: Option<&Url>,
+    doc_rel_path: &Path,
+) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("javascript:") {
+    if trimmed.is_empty()
+        || trimmed.starts_with('#')
+        || trimmed.starts_with("//")
+        || trimmed.contains(['<', '>', '"', '\'', '\\'])
+        || trimmed.chars().any(char::is_whitespace)
+    {
         return None;
     }
-    if let Ok(parsed) = Url::parse(trimmed)
-        && matches!(parsed.scheme(), "http" | "https")
-    {
+
+    if let Ok(parsed) = Url::parse(trimmed) {
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return None;
+        }
+        if let Some(base) = base_url
+            && is_same_site(base, &parsed)
+        {
+            let mut root_rel = parsed.path().to_string();
+            if !root_rel.starts_with('/') {
+                root_rel.insert(0, '/');
+            }
+            if let Some(q) = parsed.query() {
+                root_rel.push('?');
+                root_rel.push_str(q);
+            }
+            if let Some(f) = parsed.fragment() {
+                root_rel.push('#');
+                root_rel.push_str(f);
+            }
+            return Some(root_rel);
+        }
         return Some(parsed.to_string());
     }
-    if let Some(base) = base_url
-        && let Ok(joined) = base.join(trimmed)
-        && matches!(joined.scheme(), "http" | "https")
-    {
-        return Some(joined.to_string());
+
+    match resolve_local_ref(doc_rel_path, trimmed) {
+        LocalRef::Local {
+            path,
+            query,
+            fragment,
+            ..
+        } => {
+            let mut out = to_rewritten_url(
+                &path,
+                Path::new("index.html"),
+                LinkMode::RootRelative,
+                None,
+            );
+            if let Some(q) = query {
+                out.push('?');
+                out.push_str(&q);
+            }
+            if let Some(f) = fragment {
+                out.push('#');
+                out.push_str(&f);
+            }
+            Some(out)
+        }
+        LocalRef::Ignored | LocalRef::Invalid => None,
     }
-    None
 }
 
 fn unique_snake_key(raw_name: &str, fallback_label: &str, used: &mut HashSet<String>) -> String {
@@ -2133,10 +2516,10 @@ async fn load_site_context(output_dir: &Path, report_path: Option<&Path>) -> Sit
         ctx.start_url = Some(parsed);
     }
 
-    // Best-effort auto-discovery of a privacy policy URL from crawled pages.
+    // Best-effort auto-discovery of a local root-relative privacy policy path from crawled pages.
     let mut best_privacy: Option<(u8, String)> = None;
     for page in &report.pages {
-        let lower = page.final_url.to_ascii_lowercase();
+        let lower = page.relative_path.to_ascii_lowercase();
         let score = if lower.contains("privacy") {
             3
         } else if lower.contains("informativa-cookies") || lower.contains("cookie") {
@@ -2147,7 +2530,13 @@ async fn load_site_context(output_dir: &Path, report_path: Option<&Path>) -> Sit
             0
         };
         if score > 0 && best_privacy.as_ref().is_none_or(|(s, _)| score > *s) {
-            best_privacy = Some((score, page.final_url.clone()));
+            let root_rel = to_rewritten_url(
+                Path::new(&page.relative_path),
+                Path::new("index.html"),
+                LinkMode::RootRelative,
+                None,
+            );
+            best_privacy = Some((score, root_rel));
         }
     }
     ctx.detected_privacy_url = best_privacy.map(|(_, u)| u);
@@ -2156,19 +2545,25 @@ async fn load_site_context(output_dir: &Path, report_path: Option<&Path>) -> Sit
 }
 
 fn resolve_default_privacy_url(explicit: Option<&str>, site_ctx: &SiteContext) -> Option<String> {
-    if let Some(raw) = explicit
-        && let Some(abs) = to_absolute_http_url(raw, site_ctx.start_url.as_ref())
-    {
-        return Some(abs);
+    if let Some(raw) = explicit {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            if let Ok(parsed) = Url::parse(trimmed)
+                && matches!(parsed.scheme(), "http" | "https")
+            {
+                return Some(parsed.to_string());
+            }
+            if let Some(norm) =
+                normalize_privacy_link_url(trimmed, None, Path::new("index.html"))
+            {
+                return Some(norm);
+            }
+        }
     }
     if let Some(ref detected) = site_ctx.detected_privacy_url {
         return Some(detected.clone());
     }
-    site_ctx
-        .start_url
-        .as_ref()
-        .and_then(|u| u.join("/privacy").ok())
-        .map(|u| u.to_string())
+    Some("/privacy".to_string())
 }
 
 async fn load_manifest(path: &Path, api_url: &str) -> FormsManifest {
@@ -2331,7 +2726,7 @@ mod tests {
   <form id="search-box" action="/cerca" method="get">
     <input type="search" name="q" placeholder="Cerca...">
   </form>
-  <form id="contatti" action="/contatti.html?chronoform=contatti" method="post">
+  <form id="contatti" class="G3-dynamic ui form G3-form" action="/contatti.html?chronoform=contatti" method="post">
     <input type="hidden" name="user_id" value="0">
     <input type="hidden" name="__cf_token" value="abc">
     <input name="nomecognome" placeholder="Nome e Cognome" id="nomecognome" type="text" required>
@@ -2341,7 +2736,7 @@ mod tests {
     <textarea rows="3" disabled>INFORMATIVA LEGALE...</textarea>
     <label for="accettazione_privacy">Accettazione <a href="/privacy.html">Privacy</a></label>
     <input name="accettazione_privacy" value="1" id="accettazione_privacy" type="checkbox">
-    <button type="submit">INVIA</button>
+    <button type="submit" class="uk-button uk-button-default uk-button-large uk-width-1-1">INVIA</button>
   </form>
 </body>
 </html>"#;
@@ -2377,9 +2772,15 @@ mod tests {
             status: EcfFormStatus::Draft,
             notify_recipients: vec!["info@example.it".to_string()],
             privacy_url: None,
-            auto_style: false,
+            auto_style: true,
             dry_run: true,
             timeout: Duration::from_secs(30),
+        };
+
+        let site_theme = EcfThemeInput {
+            primary: Some("#346ba8".to_string()),
+            radius: Some("0px".to_string()),
+            ..EcfThemeInput::default()
         };
 
         let payload = build_ecf_payload(
@@ -2388,36 +2789,30 @@ mod tests {
             Path::new("contatti.html"),
             &site_ctx,
             None,
-            None,
+            Some(&site_theme),
             &cfg,
         )
         .expect("payload");
 
         assert_eq!(payload.status, "draft");
+        assert!(payload.description.is_none());
         assert_eq!(payload.fields.len(), 5);
         assert_eq!(payload.fields[0].key, "nomecognome");
         assert_eq!(payload.fields[0].field_type, "text");
-        assert_eq!(
-            payload.fields[0].validation.as_ref().and_then(|v| v.icon.as_deref()),
-            Some("user")
-        );
+        // Original ChronoForms had no input icons, so no uninvited icons are added.
+        assert!(payload.fields[0].validation.is_none());
 
         // Email promoted from type="text" -> type="email"
         assert_eq!(payload.fields[1].key, "email");
         assert_eq!(payload.fields[1].field_type, "email");
 
-        // Phone gets icon="phone"
         assert_eq!(payload.fields[2].key, "phone");
-        assert_eq!(
-            payload.fields[2].validation.as_ref().and_then(|v| v.icon.as_deref()),
-            Some("phone")
-        );
 
         // Disabled legal textarea ignored; real textarea kept
         assert_eq!(payload.fields[3].key, "messaggio");
         assert_eq!(payload.fields[3].field_type, "textarea");
 
-        // Privacy checkbox mapped to privacy_consent with resolved link_url
+        // Privacy checkbox mapped to privacy_consent with root-relative link_url
         assert_eq!(payload.fields[4].key, "accettazione_privacy");
         assert_eq!(payload.fields[4].field_type, "privacy_consent");
         assert!(payload.fields[4].required);
@@ -2426,16 +2821,18 @@ mod tests {
                 .validation
                 .as_ref()
                 .and_then(|v| v.link_url.as_deref()),
-            Some("https://www.arredobagnomira.it/privacy.html")
+            Some("/privacy.html")
         );
 
-        assert_eq!(
-            payload
-                .style
-                .as_ref()
-                .and_then(|s| s.theme.submit_label.as_deref()),
-            Some("INVIA")
-        );
+        let style = payload.style.as_ref().expect("style present");
+        assert_eq!(style.theme.submit_label.as_deref(), Some("INVIA"));
+        // Semantic UI / ChronoForms overrides 0px to subtle 4px rounded corners.
+        assert_eq!(style.theme.radius.as_deref(), Some("4px"));
+        let css = style.custom_css.as_deref().expect("customCss present");
+        assert!(css.contains(".ecf-form{border:0;"));
+        assert!(css.contains(".ecf-title,.ecf-description{display:none;}"));
+        assert!(css.contains(".ecf-field-text .ecf-label"));
+        assert!(css.contains(".ecf-submit{width:100%;"));
         assert_eq!(payload.notify_enabled, Some(true));
         assert_eq!(payload.notify_reply_to_field.as_deref(), Some("email"));
     }
@@ -2512,6 +2909,7 @@ mod tests {
                 primary: Some("#346ba8".to_string()),
                 ..EcfThemeInput::default()
             },
+            custom_css: None,
         });
 
         // Structural fingerprint stays identical for deduplication across pages...
@@ -2528,5 +2926,130 @@ mod tests {
         assert_ne!(k_active, k_styled);
         assert_eq!(k_styled, build_idempotency_key("example_it", &styled_payload));
         assert!(k_styled.len() <= 128);
+    }
+
+    #[test]
+    fn normalizes_same_site_privacy_urls_to_root_relative_and_preserves_external() {
+        let base = Url::parse("https://www.example.it/").unwrap();
+        let doc = Path::new("sezione/contatti.html");
+
+        assert_eq!(
+            normalize_privacy_link_url("https://www.example.it/privacy.html", Some(&base), doc)
+                .as_deref(),
+            Some("/privacy.html")
+        );
+        assert_eq!(
+            normalize_privacy_link_url("../privacy-policy.html", Some(&base), doc).as_deref(),
+            Some("/privacy-policy.html")
+        );
+        assert_eq!(
+            normalize_privacy_link_url(
+                "https://www.iubenda.com/privacy-policy/12345",
+                Some(&base),
+                doc
+            )
+            .as_deref(),
+            Some("https://www.iubenda.com/privacy-policy/12345")
+        );
+        assert_eq!(
+            normalize_privacy_link_url("javascript:alert(1)", Some(&base), doc),
+            None
+        );
+        assert_eq!(
+            normalize_privacy_link_url("//evil.example/x", Some(&base), doc),
+            None
+        );
+    }
+
+    #[test]
+    fn detects_required_and_lengths_from_chronoforms_wrapper_class_and_asterisk() {
+        let html = r#"<!doctype html>
+<html>
+<body>
+  <form method="post" action="/contatti" class="G3-dynamic ui form G3-form">
+    <div class="mainfield field required" data-validationrules='{"identifier":"phone","rules":[{"type":"minLength[6]"},{"type":"maxLength[18]"},{"type":"required"}]}'>
+      <input name="phone" type="text" placeholder="Telefono">
+    </div>
+    <input name="azienda" type="text" class="inputbox required" placeholder="Azienda">
+    <label for="citta">Città *</label>
+    <input id="citta" name="citta" type="text">
+    <div class="mainfield field required" data-validationrules='{"identifier":"messaggio","rules":[{"type":"minLength[3]"},{"type":"maxLength[255]"},{"type":"required"}]}'>
+      <textarea name="messaggio" placeholder="Messaggio"></textarea>
+    </div>
+    <input name="note" type="text" placeholder="Note facoltative">
+    <button type="submit">INVIA</button>
+  </form>
+</body>
+</html>"#;
+
+        let extracted =
+            extract_forms_from_html(html.as_bytes(), Path::new("contatti.html")).expect("extract");
+        assert_eq!(extracted.forms.len(), 1);
+
+        let site_ctx = SiteContext::default();
+        let cfg = ReplaceFormsConfig {
+            output_dir: PathBuf::from("./dist"),
+            report_path: None,
+            api_url: DEFAULT_ECF_API_URL.to_string(),
+            api_key: None,
+            status: EcfFormStatus::Active,
+            notify_recipients: Vec::new(),
+            privacy_url: None,
+            auto_style: false,
+            dry_run: true,
+            timeout: Duration::from_secs(10),
+        };
+
+        let payload = build_ecf_payload(
+            &extracted.forms[0],
+            "Contatti",
+            Path::new("contatti.html"),
+            &site_ctx,
+            None,
+            None,
+            &cfg,
+        )
+        .expect("payload");
+
+        assert_eq!(payload.fields.len(), 5);
+        // ChronoForms wrapper + data-validationrules
+        assert!(payload.fields[0].required);
+        assert_eq!(
+            payload.fields[0]
+                .validation
+                .as_ref()
+                .and_then(|v| v.min_length),
+            Some(6)
+        );
+        assert_eq!(
+            payload.fields[0]
+                .validation
+                .as_ref()
+                .and_then(|v| v.max_length),
+            Some(18)
+        );
+        // class="required"
+        assert!(payload.fields[1].required);
+        // label trailing '*'
+        assert!(payload.fields[2].required);
+        assert_eq!(payload.fields[2].label, "Città");
+        // ChronoForms textarea required + minLength/maxLength
+        assert!(payload.fields[3].required);
+        assert_eq!(
+            payload.fields[3]
+                .validation
+                .as_ref()
+                .and_then(|v| v.min_length),
+            Some(3)
+        );
+        assert_eq!(
+            payload.fields[3]
+                .validation
+                .as_ref()
+                .and_then(|v| v.max_length),
+            Some(255)
+        );
+        // Optional field stays false
+        assert!(!payload.fields[4].required);
     }
 }
