@@ -10,7 +10,7 @@ Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostr
 - **Gestione automatica dei redirect HTML**: a fine crawl riscrive in-place tutti gli `<a href>` / `<area href>` puntando direttamente alla destinazione canonica (gestendo sottodirectory, catene `A → B → C` e `#fragment`) e crea stub HTML di redirect ai vecchi URL (`<link rel="canonical">`, `<meta http-equiv="refresh">` e fallback JS). Gli stub possono essere disattivati con `--no-redirect-stubs`.
 - **Verifica locale offline (`--check`)**: scansiona tutti i file HTML e CSS nella cartella di output verificando che ogni link interno e asset (`href`, `src`, `srcset`, `data-src`, `data-sources`, CSS `url(...)` / `@import`) esista su disco; segnala eventuali 404 locali, distingue i redirect risolvibili con `--fix-redirects` dai 404 già presenti sul sito sorgente ed esce con exit code `1` se rileva link rotti.
 - **Riparazione redirect offline (`--fix-redirects`)**: applica la riscrittura dei link e la generazione degli stub su cartelle già scaricate leggendo i redirect interni da `migration-report.json` (rileva automaticamente `link_mode` dal report ed è combinabile con `--check`).
-- **Migrazione automatica dei `<form>` via API ECF (`--replace-forms`)**: estrae i campi dei moduli di contatto (escludendo login/ricerche/hidden), deduplica i form identici tra pagine, li ricrea via API REST ECF (`POST /api/v1/forms`, con `Idempotency-Key` e cache `forms-map.json`) e sostituisce i `<form>` con lo snippet embed + `embed.js`. Supporta `--dry-run` (con validazione `/api/v1/forms/preview`).
+- **Migrazione automatica dei `<form>` via API ECF (`--replace-forms`)**: estrae i campi dei moduli di contatto (escludendo login/ricerche/hidden), deduplica i form identici tra pagine, rileva automaticamente lo stile del sito (colori, `border-radius`, Google Font) per `style.theme` (disattivabile con `--no-auto-style`), li crea e pubblica via API REST ECF (`status: "active"` di default, oppure `--forms-status draft`, con `Idempotency-Key` e cache `forms-map.json`) e sostituisce i `<form>` con lo snippet embed + `embed.js`. Supporta `--dry-run` (con validazione `/api/v1/forms/preview`).
 - **Reportistica JSON + HTML**: genera automaticamente `migration-report.json` e `migration-report.html` (con pagine con `<form>`, link rotti + referrer, redirect ed endpoint dinamici).
 - **Server statico di preview integrato**: `--serve --output ./dist --port 8080`.
 
@@ -47,7 +47,7 @@ cargo build --release
 ECF_API_KEY="ecf_..." ./target/release/joomla2static \
   --replace-forms --dry-run --output ./dist
 
-# Ricrea i form su ECF (in bozza) e sostituisce i <form> nell'HTML statico
+# Ricrea e pubblica i form su ECF (con auto-styling dal sito) e sostituisce i <form> nell'HTML statico
 ECF_API_KEY="ecf_..." ./target/release/joomla2static \
   --replace-forms --output ./dist --forms-notify info@esempio.it
 
@@ -59,4 +59,4 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 Apri [docs/guida-utente.html](docs/guida-utente.html) direttamente nel browser (funziona completamente offline) per consultare la guida completa e usare il **generatore interattivo di riga di comando**.
 
 ## Build multi-piattaforma (GitHub Actions)
-Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.1 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.
+Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.2 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.

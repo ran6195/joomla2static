@@ -611,7 +611,7 @@ footer {
   <header class="hero">
     <div class="hero-top">
       <div>
-        <h1>joomla2static <span class="badge">v0.1.1</span> <span class="badge badge-ok">Guida Utente</span></h1>
+        <h1>joomla2static <span class="badge">v0.1.2</span> <span class="badge badge-ok">Guida Utente</span></h1>
         <p>Converti un sito Joomla in un sito statico puro (HTML, CSS, JS, immagini e font), pronto per qualsiasi hosting statico senza PHP né database. Usa il generatore qui sotto per costruire subito il comando esatto per le tue esigenze.</p>
       </div>
       <button type="button" class="icon-btn" id="themeToggle" title="Cambia tema chiaro/scuro">
@@ -757,7 +757,7 @@ footer {
 
               <div class="field">
                 <label for="userAgent">User-Agent personalizzato (<code>--user-agent</code>)</label>
-                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.1">
+                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.2">
                 <span class="hint">Lascia vuoto per il valore predefinito.</span>
               </div>
 
@@ -866,10 +866,10 @@ footer {
             <div class="field">
               <label for="formsStatus">Stato form su ECF (<code>--forms-status</code>)</label>
               <select id="formsStatus">
-                <option value="draft" selected>draft (bozza — consigliato)</option>
-                <option value="active">active (pubblicato subito — richiede scope forms:publish)</option>
+                <option value="active" selected>active (pubblicato subito — default)</option>
+                <option value="draft">draft (bozza da rivedere prima di pubblicare)</option>
               </select>
-              <span class="hint">In <code>draft</code> puoi rivedere stile e destinatari dall'admin ECF prima di attivarlo.</span>
+              <span class="hint">Di default i form vengono pubblicati subito (richiede scope <code>forms:publish</code>). Scegli <code>draft</code> per rivederli prima in bozza.</span>
             </div>
 
             <div class="field full">
@@ -897,6 +897,13 @@ footer {
               <span>
                 <span class="check-title">Modalità anteprima sicura (<code>--dry-run</code>)</span>
                 <span class="check-desc">Estrae i form e mostra il JSON (validandolo via <code>/api/v1/forms/preview</code> se imposti <code>ECF_API_KEY</code>) senza creare form né modificare file HTML.</span>
+              </span>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="formsNoAutoStyle">
+              <span>
+                <span class="check-title">Disattiva rilevamento automatico dello stile (<code>--no-auto-style</code>)</span>
+                <span class="check-desc">Di default estrae dal CSS del sito colori principali, testo, sfondo, bordi, <code>border-radius</code> e Google Font per avvicinare il form ECF allo stile del sito.</span>
               </span>
             </label>
             <label class="check-item">
@@ -1037,7 +1044,7 @@ footer {
 
       <article class="feature-card">
         <h3>Migrazione automatica &lt;form&gt; via ECF</h3>
-        <p>Con <code>--replace-forms</code> estrae i campi dei moduli reali (saltando ricerche, login e campi hidden), deduplica i form uguali tra pagine, li ricrea tramite API REST ECF con <code>Idempotency-Key</code> e sostituisce il <code>&lt;form&gt;</code> con lo snippet embed + <code>embed.js</code>.</p>
+        <p>Con <code>--replace-forms</code> estrae i campi dei moduli reali (saltando ricerche, login e campi hidden), rileva automaticamente colori, raggi e Google Font dal CSS del sito, deduplica i form uguali tra pagine, li pubblica su ECF con <code>Idempotency-Key</code> e sostituisce il <code>&lt;form&gt;</code> con lo snippet embed + <code>embed.js</code>.</p>
       </article>
 
       <article class="feature-card">
@@ -1075,7 +1082,8 @@ footer {
           <tr><td><code>--replace-forms</code></td><td><code>false</code></td><td>Estrae i <code>&lt;form&gt;</code> da <code>--output</code>, li ricrea via API ECF e li sostituisce con lo snippet embed.</td></tr>
           <tr><td><code>--forms-api-url &lt;URL&gt;</code></td><td><code>https://ecf.edysma.com</code></td><td>URL base dell'API REST ECF usata da <code>--replace-forms</code>.</td></tr>
           <tr><td><code>--forms-api-key &lt;KEY&gt;</code></td><td>env <code>ECF_API_KEY</code></td><td>Chiave Bearer per autenticarsi sull'API ECF (consigliato passarla via <code>ECF_API_KEY</code>).</td></tr>
-          <tr><td><code>--forms-status &lt;MODE&gt;</code></td><td><code>draft</code></td><td>Stato iniziale dei form creati su ECF: <code>draft</code> oppure <code>active</code>.</td></tr>
+          <tr><td><code>--forms-status &lt;MODE&gt;</code></td><td><code>active</code></td><td>Stato iniziale dei form creati su ECF: <code>active</code> (default, pubblicato subito) oppure <code>draft</code>.</td></tr>
+          <tr><td><code>--no-auto-style</code></td><td><code>false</code></td><td>Disattiva l'estrazione automatica di colori, <code>border-radius</code> e Google Font dal CSS del sito.</td></tr>
           <tr><td><code>--forms-notify &lt;EMAIL&gt;</code></td><td>—</td><td>Email destinataria notifiche per i form creati (ripetibile).</td></tr>
           <tr><td><code>--forms-privacy-url &lt;URL&gt;</code></td><td>auto</td><td>URL Privacy Policy esplicito per campi <code>privacy_consent</code>.</td></tr>
           <tr><td><code>--dry-run</code></td><td><code>false</code></td><td>Anteprima per <code>--replace-forms</code>: estrae e valida (via <code>/preview</code> se chiave presente) senza creare né scrivere file.</td></tr>
@@ -1084,7 +1092,7 @@ footer {
           <tr><td><code>--render-report &lt;JSON&gt;</code></td><td>—</td><td>Rigenera <code>migration-report.html</code> partendo da un <code>migration-report.json</code> esistente.</td></tr>
           <tr><td><code>--max-pages &lt;N&gt;</code></td><td>—</td><td>Limita il numero massimo di pagine HTML scaricate (utile per prove rapide).</td></tr>
           <tr><td><code>--timeout &lt;SEC&gt;</code></td><td><code>30</code></td><td>Timeout per singola richiesta HTTP in secondi.</td></tr>
-          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.1</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
+          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.2</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
           <tr><td><code>--report &lt;PATH&gt;</code></td><td><code>&lt;output&gt;/migration-report.json</code></td><td>Percorso personalizzato per il file report JSON (e relativo HTML).</td></tr>
           <tr><td><code>--no-report</code></td><td><code>false</code></td><td>Disabilita la generazione dei file di report.</td></tr>
           <tr><td><code>--no-progress</code></td><td><code>false</code></td><td>Disabilita la barra di avanzamento interattiva su terminale.</td></tr>
@@ -1121,7 +1129,7 @@ footer {
   </section>
 
   <footer>
-    joomla2static v0.1.1 — Guida utente interattiva offline (nessuna dipendenza esterna).
+    joomla2static v0.1.2 — Guida utente interattiva offline (nessuna dipendenza esterna).
   </footer>
 </div>
 
@@ -1302,11 +1310,12 @@ footer {
     $("cfLinkMode").value = "";
 
     $("formsOutputDir").value = "./dist";
-    $("formsStatus").value = "draft";
+    $("formsStatus").value = "active";
     $("formsApiUrl").value = "https://ecf.edysma.com";
     $("formsNotify").value = "";
     $("formsPrivacyUrl").value = "";
     $("formsDryRun").checked = true;
+    $("formsNoAutoStyle").checked = false;
     $("formsUseEnvKey").checked = true;
 
     $("serveDir").value = "./dist";
@@ -1516,11 +1525,18 @@ footer {
       }
 
       const status = $("formsStatus").value;
-      if (status !== "draft") {
+      if (status !== "active") {
         groups.push({ flag: "--forms-status", value: status });
-        notes.push("Pubblica immediatamente i form su ECF in stato 'active' (richiede scope forms:publish).");
-      } else {
         notes.push("Crea i form in stato 'draft' così puoi rivederli dall'admin ECF prima di attivarli.");
+      } else {
+        notes.push("Pubblica immediatamente i form su ECF in stato 'active' (richiede scope forms:publish).");
+      }
+
+      if ($("formsNoAutoStyle").checked) {
+        groups.push({ flag: "--no-auto-style" });
+        notes.push("Usa il tema predefinito di ECF senza estrarre colori/font dal sito.");
+      } else {
+        notes.push("Estrae automaticamente dal CSS del sito colori, border-radius e Google Font per lo stile del form.");
       }
 
       const notifyRaw = $("formsNotify").value.trim();

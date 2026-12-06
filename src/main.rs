@@ -129,6 +129,7 @@ fn build_replace_forms_config(args: &CliArgs) -> ReplaceFormsConfig {
         status: args.forms_status,
         notify_recipients: args.forms_notify.clone(),
         privacy_url: args.forms_privacy_url.clone(),
+        auto_style: !args.no_auto_style,
         dry_run: args.dry_run,
         timeout: Duration::from_secs(args.timeout.max(1)),
     }

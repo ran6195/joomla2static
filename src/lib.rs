@@ -12,6 +12,7 @@ pub mod reporter;
 pub mod rewriter;
 pub mod server;
 pub mod sitemap;
+pub mod theme_extractor;
 pub mod url_utils;
 
 use std::time::Instant;

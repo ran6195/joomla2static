@@ -22,6 +22,7 @@ use crate::error::{AppError, AppResult};
 use crate::parser::decode_html_entities;
 use crate::redirects::is_redirect_stub_bytes;
 use crate::reporter::MigrationReport;
+use crate::theme_extractor::extract_site_theme;
 
 /// Default base URL for the ECF REST API.
 pub const DEFAULT_ECF_API_URL: &str = "https://ecf.edysma.com";
@@ -39,6 +40,7 @@ pub struct ReplaceFormsConfig {
     pub status: EcfFormStatus,
     pub notify_recipients: Vec<String>,
     pub privacy_url: Option<String>,
+    pub auto_style: bool,
     pub dry_run: bool,
     pub timeout: Duration,
 }
@@ -101,11 +103,54 @@ pub struct EcfFieldInput {
     pub sort_order: usize,
 }
 
-/// Theme subset sent when a submit button label is detected.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Visual theme tokens accepted by ECF `FormStyleInput.theme` (OpenAPI 3.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EcfThemeInput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary: Option<String>,
+    #[serde(rename = "primaryHover", skip_serializing_if = "Option::is_none")]
+    pub primary_hover: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub border: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<String>,
+    #[serde(rename = "fontFamily", skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(rename = "buttonText", skip_serializing_if = "Option::is_none")]
+    pub button_text: Option<String>,
+    #[serde(rename = "maxWidth", skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
     #[serde(rename = "submitLabel", skip_serializing_if = "Option::is_none")]
     pub submit_label: Option<String>,
+    #[serde(rename = "submitBg", skip_serializing_if = "Option::is_none")]
+    pub submit_bg: Option<String>,
+    #[serde(rename = "googleFont", skip_serializing_if = "Option::is_none")]
+    pub google_font: Option<String>,
+}
+
+impl EcfThemeInput {
+    /// Returns `true` when no theme tokens are populated.
+    pub fn is_empty(&self) -> bool {
+        self.primary.is_none()
+            && self.primary_hover.is_none()
+            && self.text.is_none()
+            && self.background.is_none()
+            && self.border.is_none()
+            && self.radius.is_none()
+            && self.font_family.is_none()
+            && self.button_text.is_none()
+            && self.max_width.is_none()
+            && self.align.is_none()
+            && self.submit_label.is_none()
+            && self.submit_bg.is_none()
+            && self.google_font.is_none()
+    }
 }
 
 /// Style wrapper for an ECF `FormCreateRequest`.
@@ -204,6 +249,7 @@ pub struct ReplaceFormsSummary {
     pub forms_replaced: usize,
     pub unique_forms: Vec<MigratedFormSummary>,
     pub skipped_forms: Vec<SkippedFormInfo>,
+    pub detected_theme: Option<EcfThemeInput>,
     pub manifest_path: Option<PathBuf>,
 }
 
@@ -229,6 +275,16 @@ pub async fn replace_forms_in_site(
     let base_api_url = normalize_api_base_url(&config.api_url)?;
     let site_ctx = load_site_context(&config.output_dir, config.report_path.as_deref()).await;
     let default_privacy_url = resolve_default_privacy_url(config.privacy_url.as_deref(), &site_ctx);
+    let site_theme = if config.auto_style {
+        let extracted = extract_site_theme(&config.output_dir);
+        if extracted.is_empty() {
+            None
+        } else {
+            Some(extracted)
+        }
+    } else {
+        None
+    };
 
     let html_files = collect_html_files(&config.output_dir).with_context(|| {
         format!(
@@ -275,6 +331,7 @@ pub async fn replace_forms_in_site(
                 rel_path,
                 &site_ctx,
                 default_privacy_url.as_deref(),
+                site_theme.as_ref(),
                 config,
             ) else {
                 skipped_forms.push(SkippedFormInfo {
@@ -460,6 +517,7 @@ pub async fn replace_forms_in_site(
         forms_replaced,
         unique_forms: unique_summaries,
         skipped_forms,
+        detected_theme: site_theme,
         manifest_path: if !config.dry_run && !manifest.forms.is_empty() {
             Some(manifest_path)
         } else {
@@ -485,6 +543,30 @@ pub fn print_replace_forms_summary(summary: &ReplaceFormsSummary) {
     }
     if !summary.skipped_forms.is_empty() {
         println!("Form ignorati:          {}", summary.skipped_forms.len());
+    }
+    if let Some(ref theme) = summary.detected_theme {
+        let mut parts = Vec::new();
+        if let Some(ref p) = theme.primary {
+            parts.push(format!("primary={p}"));
+        }
+        if let Some(ref bg) = theme.submit_bg {
+            parts.push(format!("submitBg={bg}"));
+        }
+        if let Some(ref t) = theme.text {
+            parts.push(format!("text={t}"));
+        }
+        if let Some(ref b) = theme.background {
+            parts.push(format!("bg={b}"));
+        }
+        if let Some(ref r) = theme.radius {
+            parts.push(format!("radius={r}"));
+        }
+        if let Some(ref f) = theme.google_font {
+            parts.push(format!("font={f}"));
+        }
+        if !parts.is_empty() {
+            println!("Tema sito rilevato:     {}", parts.join(", "));
+        }
     }
 
     if summary.unique_forms.is_empty() {
@@ -604,11 +686,13 @@ async fn validate_via_preview(
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        bail!(
-            "HTTP {} da {endpoint}: {}",
-            status.as_u16(),
-            extract_api_error_detail(&body)
-        );
+        let detail = extract_api_error_detail(&body);
+        if status.as_u16() == 403 && payload.status == "active" {
+            bail!(
+                "HTTP 403 da {endpoint}: {detail} (suggerimento: aggiungi lo scope 'forms:publish' alla chiave API su ECF oppure usa --forms-status draft)"
+            );
+        }
+        bail!("HTTP {} da {endpoint}: {detail}", status.as_u16());
     }
     Ok(())
 }
@@ -635,11 +719,13 @@ async fn create_remote_form(
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        bail!(
-            "HTTP {} da {endpoint}: {}",
-            status.as_u16(),
-            extract_api_error_detail(&body)
-        );
+        let detail = extract_api_error_detail(&body);
+        if status.as_u16() == 403 && payload.status == "active" {
+            bail!(
+                "HTTP 403 da {endpoint}: {detail} (suggerimento: aggiungi lo scope 'forms:publish' alla chiave API su ECF oppure usa --forms-status draft)"
+            );
+        }
+        bail!("HTTP {} da {endpoint}: {detail}", status.as_u16());
     }
 
     let envelope: EcfApiEnvelope<EcfFormCreatedData> = serde_json::from_str(&body)
@@ -1240,6 +1326,7 @@ fn build_ecf_payload(
     rel_path: &Path,
     site_ctx: &SiteContext,
     default_privacy_url: Option<&str>,
+    site_theme: Option<&EcfThemeInput>,
     config: &ReplaceFormsConfig,
 ) -> Option<EcfFormCreateRequest> {
     let mut fields: Vec<EcfFieldInput> = Vec::new();
@@ -1546,11 +1633,17 @@ fn build_ecf_payload(
     }
 
     let form_name = derive_form_name(form, page_title, rel_path, site_ctx.site_host.as_deref());
-    let style = form.submit_label.as_ref().map(|lbl| EcfStyleInput {
-        theme: EcfThemeInput {
-            submit_label: Some(truncate_chars(lbl, 60)),
-        },
-    });
+    let mut merged_theme = site_theme.cloned().unwrap_or_default();
+    if let Some(ref lbl) = form.submit_label {
+        merged_theme.submit_label = Some(truncate_chars(lbl, 60));
+    }
+    let style = if merged_theme.is_empty() {
+        None
+    } else {
+        Some(EcfStyleInput {
+            theme: merged_theme,
+        })
+    };
 
     let (notify_enabled, notify_recipients, notify_reply_to_field) =
         if !config.notify_recipients.is_empty() {
@@ -2278,6 +2371,7 @@ mod tests {
             status: EcfFormStatus::Draft,
             notify_recipients: vec!["info@example.it".to_string()],
             privacy_url: None,
+            auto_style: false,
             dry_run: true,
             timeout: Duration::from_secs(30),
         };
@@ -2287,6 +2381,7 @@ mod tests {
             &extracted.page_title,
             Path::new("contatti.html"),
             &site_ctx,
+            None,
             None,
             &cfg,
         )

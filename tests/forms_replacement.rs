@@ -71,9 +71,10 @@ async fn deduplicates_identical_forms_calls_ecf_once_and_replaces_html_idempoten
         report_path: None,
         api_url: origin.clone(),
         api_key: Some("ecf_test_secret_key".to_string()),
-        status: EcfFormStatus::Draft,
+        status: EcfFormStatus::Active,
         notify_recipients: vec!["staff@example.it".to_string()],
         privacy_url: None,
+        auto_style: true,
         dry_run: false,
         timeout: Duration::from_secs(10),
     };
@@ -155,14 +156,29 @@ async fn dry_run_validates_against_preview_endpoint_without_modifying_files() {
         .await
         .expect("write");
 
+    tokio::fs::create_dir_all(root.join("templates/site/css"))
+        .await
+        .expect("mkdir css");
+    tokio::fs::write(
+        root.join("templates/site/css/theme.css"),
+        r#"
+        html { font-family: 'Montserrat', sans-serif; background: #fff; color: #3c3c3c; }
+        .uk-button-primary { background-color: #bfa279; color: #fff; }
+        .uk-input { border-radius: 4px; border: 1px solid #d9d9d9; }
+        "#,
+    )
+    .await
+    .expect("write css");
+
     let cfg = ReplaceFormsConfig {
         output_dir: root.to_path_buf(),
         report_path: None,
         api_url: origin.clone(),
         api_key: Some("ecf_preview_key".to_string()),
-        status: EcfFormStatus::Draft,
+        status: EcfFormStatus::Active,
         notify_recipients: Vec::new(),
         privacy_url: None,
+        auto_style: true,
         dry_run: true,
         timeout: Duration::from_secs(10),
     };
@@ -171,6 +187,20 @@ async fn dry_run_validates_against_preview_endpoint_without_modifying_files() {
     assert!(summary.dry_run);
     assert_eq!(summary.unique_forms.len(), 1);
     assert!(summary.unique_forms[0].preview_validated);
+    assert_eq!(summary.unique_forms[0].payload.status, "active");
+    let theme = &summary.unique_forms[0]
+        .payload
+        .style
+        .as_ref()
+        .expect("auto style present")
+        .theme;
+    assert_eq!(theme.primary.as_deref(), Some("#bfa279"));
+    assert_eq!(theme.text.as_deref(), Some("#3c3c3c"));
+    assert_eq!(theme.background.as_deref(), Some("#ffffff"));
+    assert_eq!(theme.border.as_deref(), Some("#d9d9d9"));
+    assert_eq!(theme.radius.as_deref(), Some("4px"));
+    assert_eq!(theme.google_font.as_deref(), Some("Montserrat"));
+    assert_eq!(theme.submit_label.as_deref(), Some("Richiedi preventivo"));
     assert_eq!(summary.html_files_updated, 0);
     assert_eq!(summary.forms_replaced, 0);
 
@@ -194,15 +224,26 @@ async fn dry_run_validates_against_preview_endpoint_without_modifying_files() {
 }
 
 #[test]
-fn cli_parses_replace_forms_flags_without_url() {
+fn cli_parses_replace_forms_flags_without_url_and_defaults_to_active() {
+    let default_args = CliArgs::try_parse_from([
+        "joomla2static",
+        "--replace-forms",
+        "--output",
+        "./arredobagnomira",
+    ])
+    .expect("should parse minimal --replace-forms");
+    assert_eq!(default_args.forms_status, EcfFormStatus::Active);
+    assert!(!default_args.no_auto_style);
+
     let args = CliArgs::try_parse_from([
         "joomla2static",
         "--replace-forms",
         "--dry-run",
+        "--no-auto-style",
         "--output",
         "./arredobagnomira",
         "--forms-status",
-        "active",
+        "draft",
         "--forms-notify",
         "info@example.it",
         "--forms-privacy-url",
@@ -213,7 +254,8 @@ fn cli_parses_replace_forms_flags_without_url() {
     assert!(args.url.is_none());
     assert!(args.replace_forms);
     assert!(args.dry_run);
-    assert_eq!(args.forms_status, EcfFormStatus::Active);
+    assert!(args.no_auto_style);
+    assert_eq!(args.forms_status, EcfFormStatus::Draft);
     assert_eq!(args.forms_notify, vec!["info@example.it"]);
     assert_eq!(
         args.forms_privacy_url.as_deref(),

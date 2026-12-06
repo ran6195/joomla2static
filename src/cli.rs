@@ -32,10 +32,10 @@ pub enum LinkMode {
 /// Status assigned to forms created via the ECF REST API (`--replace-forms`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum EcfFormStatus {
-    /// Create forms in draft status for review before publishing (default).
-    Draft,
-    /// Publish forms immediately (requires `forms:publish` API scope).
+    /// Publish forms immediately upon creation (default; requires `forms:publish` API scope).
     Active,
+    /// Create forms in draft status for manual review before publishing.
+    Draft,
 }
 
 /// CLI arguments for `joomla2static`.
@@ -80,9 +80,13 @@ pub struct CliArgs {
     #[arg(long)]
     pub forms_api_key: Option<String>,
 
-    /// Status for newly created ECF forms (`draft` or `active`).
-    #[arg(long, value_enum, default_value_t = EcfFormStatus::Draft)]
+    /// Status for newly created ECF forms (`active` or `draft`; default: `active`).
+    #[arg(long, value_enum, default_value_t = EcfFormStatus::Active)]
     pub forms_status: EcfFormStatus,
+
+    /// Disable automatic extraction of site CSS colors/fonts for ECF form styling.
+    #[arg(long, default_value_t = false)]
+    pub no_auto_style: bool,
 
     /// Notification recipient email(s) to enable on created ECF forms. Can be repeated.
     #[arg(long = "forms-notify")]
