@@ -611,7 +611,7 @@ footer {
   <header class="hero">
     <div class="hero-top">
       <div>
-        <h1>joomla2static <span class="badge">v0.1.4</span> <span class="badge badge-ok">Guida Utente</span></h1>
+        <h1>joomla2static <span class="badge">v0.1.5</span> <span class="badge badge-ok">Guida Utente</span></h1>
         <p>Converti un sito Joomla in un sito statico puro (HTML, CSS, JS, immagini e font), pronto per qualsiasi hosting statico senza PHP né database. Usa il generatore qui sotto per costruire subito il comando esatto per le tue esigenze.</p>
       </div>
       <button type="button" class="icon-btn" id="themeToggle" title="Cambia tema chiaro/scuro">
@@ -698,6 +698,12 @@ footer {
               <span class="hint">Consigliata: permette di scoprire e scaricare anche pagine orfane non linkate direttamente dal menu.</span>
             </div>
 
+            <div class="field full">
+              <label for="extraUrlsText">Pagine orfane extra (<code>--add-url</code>, una per riga, opzionale)</label>
+              <textarea id="extraUrlsText" placeholder="Es:&#10;/grazie.html&#10;/contatti/grazie" style="min-height: 54px;"></textarea>
+              <span class="hint">Utile per scaricare <em>thank-you page</em> o landing page non presenti nei menu né nella sitemap.</span>
+            </div>
+
             <div class="field">
               <label for="concurrency">Concorrenza (<code>--concurrency</code>)</label>
               <input type="number" id="concurrency" min="1" max="32" value="4">
@@ -758,7 +764,7 @@ footer {
 
               <div class="field">
                 <label for="userAgent">User-Agent personalizzato (<code>--user-agent</code>)</label>
-                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.4">
+                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.5">
                 <span class="hint">Lascia vuoto per il valore predefinito.</span>
               </div>
 
@@ -808,7 +814,13 @@ footer {
             <div class="field full">
               <label for="cfOutputDir">Cartella del sito già scaricato (<code>--output</code>)</label>
               <input type="text" id="cfOutputDir" value="./dist" placeholder="./arredobagnomira">
-              <span class="hint">Cartella contenente i file statici e (per <code>--fix-redirects</code>) il file <code>migration-report.json</code>.</span>
+              <span class="hint">Cartella contenente i file statici e <code>migration-report.json</code>.</span>
+            </div>
+
+            <div class="field full">
+              <label for="cfExtraUrlsText">Aggiungi pagine orfane a posteriori (<code>--add-url</code>, una per riga, opzionale)</label>
+              <textarea id="cfExtraUrlsText" placeholder="Es:&#10;/grazie.html&#10;/contatti/grazie" style="min-height: 54px;"></textarea>
+              <span class="hint">Scarica solo queste pagine (es. <em>thank-you page</em>) e gli eventuali asset mancanti, senza rifare tutto il crawl.</span>
             </div>
           </div>
 
@@ -1098,9 +1110,10 @@ footer {
           </tr>
         </thead>
         <tbody>
-          <tr><td><code>-u, --url &lt;URL&gt;</code></td><td>—</td><td>URL di partenza del sito Joomla (obbligatorio tranne con <code>--serve</code>, <code>--check</code>, <code>--fix-redirects</code> o <code>--render-report</code>).</td></tr>
+          <tr><td><code>-u, --url &lt;URL&gt;</code></td><td>—</td><td>URL di partenza del sito Joomla (obbligatorio tranne con <code>--serve</code>, <code>--check</code>, <code>--fix-redirects</code>, <code>--replace-forms</code>, <code>--add-url</code> o <code>--render-report</code>).</td></tr>
           <tr><td><code>-o, --output &lt;DIR&gt;</code></td><td><code>./dist</code></td><td>Cartella locale dove salvare o verificare il sito statico.</td></tr>
           <tr><td><code>-s, --sitemap &lt;URL&gt;</code></td><td>—</td><td>URL di <code>sitemap.xml</code> o <code>sitemapindex</code> per includere pagine non linkate dalla home.</td></tr>
+          <tr><td><code>--add-url &lt;URL&gt;</code></td><td>—</td><td>Aggiunge una o più pagine orfane (es. <code>/grazie.html</code>, ripetibile). Usabile durante il crawl oppure da solo su <code>--output</code> senza rifare il crawl.</td></tr>
           <tr><td><code>--link-mode &lt;MODE&gt;</code></td><td><code>root-relative</code></td><td>Stile riscrittura link: <code>root-relative</code> (<code>/pagina/</code>) oppure <code>relative</code> (<code>../pagina/index.html</code>).</td></tr>
           <tr><td><code>-c, --concurrency &lt;N&gt;</code></td><td><code>4</code></td><td>Numero massimo di richieste HTTP simultanee.</td></tr>
           <tr><td><code>--delay-ms &lt;MS&gt;</code></td><td><code>0</code></td><td>Pausa in millisecondi tra richieste per alleggerire il server sorgente.</td></tr>
@@ -1122,7 +1135,7 @@ footer {
           <tr><td><code>--render-report &lt;JSON&gt;</code></td><td>—</td><td>Rigenera <code>migration-report.html</code> partendo da un <code>migration-report.json</code> esistente.</td></tr>
           <tr><td><code>--max-pages &lt;N&gt;</code></td><td>—</td><td>Limita il numero massimo di pagine HTML scaricate (utile per prove rapide).</td></tr>
           <tr><td><code>--timeout &lt;SEC&gt;</code></td><td><code>30</code></td><td>Timeout per singola richiesta HTTP in secondi.</td></tr>
-          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.4</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
+          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.5</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
           <tr><td><code>--report &lt;PATH&gt;</code></td><td><code>&lt;output&gt;/migration-report.json</code></td><td>Percorso personalizzato per il file report JSON (e relativo HTML).</td></tr>
           <tr><td><code>--no-report</code></td><td><code>false</code></td><td>Disabilita la generazione dei file di report.</td></tr>
           <tr><td><code>--no-progress</code></td><td><code>false</code></td><td>Disabilita la barra di avanzamento interattiva su terminale.</td></tr>
@@ -1159,7 +1172,7 @@ footer {
   </section>
 
   <footer>
-    joomla2static v0.1.4 — Guida utente interattiva offline (nessuna dipendenza esterna).
+    joomla2static v0.1.5 — Guida utente interattiva offline (nessuna dipendenza esterna).
   </footer>
 </div>
 
@@ -1317,6 +1330,7 @@ footer {
     $("siteUrl").value = "https://www.esempio.it";
     $("outputDir").value = "./esempio";
     $("sitemapUrl").value = "";
+    $("extraUrlsText").value = "";
     $("linkMode").value = "root-relative";
     $("concurrency").value = "4";
     $("delayMs").value = "0";
@@ -1333,6 +1347,7 @@ footer {
     $("optVerbose").checked = false;
 
     $("cfOutputDir").value = "./dist";
+    $("cfExtraUrlsText").value = "";
     $("cfDoFix").checked = true;
     $("cfDoCheck").checked = true;
     $("cfNoStubs").checked = false;
@@ -1416,6 +1431,15 @@ footer {
         }
         groups.push({ flag: "--sitemap", value: sitemap });
         notes.push("Carica gli URL iniziali anche dalla sitemap XML per non perdere pagine orfane.");
+      }
+
+      const extraUrls = $("extraUrlsText")
+        .value.split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
+      extraUrls.forEach((u) => groups.push({ flag: "--add-url", value: u }));
+      if (extraUrls.length > 0) {
+        notes.push("Include anche " + extraUrls.length + " pagina/e orfana/e esplicite (es. thank-you page).");
       }
 
       const outDir = $("outputDir").value.trim() || "./dist";
@@ -1502,10 +1526,18 @@ footer {
     } else if (activeMode === "checkfix") {
       const doFix = $("cfDoFix").checked;
       const doCheck = $("cfDoCheck").checked;
+      const cfExtras = $("cfExtraUrlsText")
+        .value.split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean);
       $("cfNoStubsWrap").classList.toggle("hidden", !doFix);
 
-      if (!doFix && !doCheck) {
-        warnings.push("Seleziona almeno una tra 'Ripara redirect interni' e 'Verifica link e asset locali'.");
+      if (!doFix && !doCheck && cfExtras.length === 0) {
+        warnings.push("Seleziona almeno un'azione (aggiungi URL, ripara redirect o verifica link).");
+      }
+      cfExtras.forEach((u) => groups.push({ flag: "--add-url", value: u }));
+      if (cfExtras.length > 0) {
+        notes.push("Scarica " + cfExtras.length + " pagina/e orfana/e extra + eventuali asset mancanti nella cartella esistente.");
       }
       if (doFix) {
         groups.push({ flag: "--fix-redirects" });

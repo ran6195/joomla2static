@@ -47,7 +47,7 @@ pub enum EcfFormStatus {
 )]
 pub struct CliArgs {
     /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
-    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "replace_forms"])]
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "replace_forms", "extra_urls"])]
     pub url: Option<String>,
 
     /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
@@ -112,6 +112,11 @@ pub struct CliArgs {
     #[arg(short, long)]
     pub sitemap: Option<String>,
 
+    /// Additional same-site page URL or path to fetch (e.g. `/grazie.html` for orphan thank-you pages).
+    /// Can be repeated. Usable during a crawl or standalone on an existing `--output` directory.
+    #[arg(long = "add-url", value_name = "URL_OR_PATH")]
+    pub extra_urls: Vec<String>,
+
     /// Local output directory where the static site will be written.
     #[arg(short, long, default_value = "./dist")]
     pub output: PathBuf,
@@ -171,6 +176,7 @@ pub struct CliArgs {
 pub struct Config {
     pub start_url: Url,
     pub sitemap_url: Option<Url>,
+    pub extra_urls: Vec<Url>,
     pub output_dir: PathBuf,
     pub concurrency: usize,
     pub exclude_patterns: Vec<Regex>,
@@ -211,6 +217,30 @@ impl Config {
         Ok(parsed)
     }
 
+    /// Resolves user-supplied `--add-url` entries (full HTTP(S) URLs or site-relative paths
+    /// such as `/grazie.html`) against `base_url`.
+    pub fn parse_extra_urls(base_url: &Url, raw_entries: &[String]) -> AppResult<Vec<Url>> {
+        let mut resolved = Vec::with_capacity(raw_entries.len());
+        for raw in raw_entries {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let url = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                Self::parse_http_url(trimmed)?
+            } else {
+                base_url
+                    .join(trimmed)
+                    .map_err(|source| AppError::InvalidUrl {
+                        input: trimmed.to_string(),
+                        source,
+                    })?
+            };
+            resolved.push(url);
+        }
+        Ok(resolved)
+    }
+
     /// Compiles default (if enabled) and user-provided exclusion regexes.
     pub fn compile_excludes(
         user_patterns: &[String],
@@ -246,6 +276,7 @@ impl Config {
         Ok(Self {
             start_url,
             sitemap_url: None,
+            extra_urls: Vec::new(),
             output_dir,
             concurrency: 4,
             exclude_patterns,
@@ -277,6 +308,7 @@ impl TryFrom<CliArgs> for Config {
             Some(raw) => Some(Self::parse_http_url(raw)?),
             None => None,
         };
+        let extra_urls = Self::parse_extra_urls(&start_url, &args.extra_urls)?;
 
         let exclude_patterns =
             Self::compile_excludes(&args.excludes, !args.no_default_excludes)?;
@@ -293,6 +325,7 @@ impl TryFrom<CliArgs> for Config {
         Ok(Self {
             start_url,
             sitemap_url,
+            extra_urls,
             output_dir: args.output,
             concurrency: args.concurrency,
             exclude_patterns,

@@ -10,6 +10,9 @@ use tracing_subscriber::EnvFilter;
 
 use joomla2static::checker::{check_static_site, print_check_report};
 use joomla2static::cli::{CliArgs, Config};
+use joomla2static::crawler::{
+    AddPagesConfig, add_pages_to_existing_site, print_add_pages_summary,
+};
 use joomla2static::forms_api::{
     ReplaceFormsConfig, print_replace_forms_summary, replace_forms_in_site,
 };
@@ -21,7 +24,11 @@ async fn main() -> anyhow::Result<ExitCode> {
     let args = CliArgs::parse();
     let offline_mode = args.serve
         || args.render_report.is_some()
-        || (args.url.is_none() && (args.check || args.fix_redirects || args.replace_forms));
+        || (args.url.is_none()
+            && (!args.extra_urls.is_empty()
+                || args.check
+                || args.fix_redirects
+                || args.replace_forms));
     init_tracing(args.verbose, !args.no_progress && !offline_mode);
 
     if let Some(ref json_path) = args.render_report {
@@ -42,8 +49,38 @@ async fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    // Post-crawl maintenance mode (--fix-redirects, --replace-forms, and/or --check without --url).
-    if args.url.is_none() && (args.fix_redirects || args.replace_forms || args.check) {
+    // Post-crawl maintenance mode (--add-url, --fix-redirects, --replace-forms, and/or --check without --url).
+    if args.url.is_none()
+        && (!args.extra_urls.is_empty()
+            || args.fix_redirects
+            || args.replace_forms
+            || args.check)
+    {
+        let mut had_failure = false;
+
+        if !args.extra_urls.is_empty() {
+            let exclude_patterns =
+                Config::compile_excludes(&args.excludes, !args.no_default_excludes)
+                    .context("invalid exclude pattern")?;
+            let add_cfg = AddPagesConfig {
+                output_dir: args.output.clone(),
+                report_path: args.report.clone(),
+                raw_urls: args.extra_urls.clone(),
+                link_mode_override: args.link_mode,
+                exclude_patterns,
+                concurrency: args.concurrency.max(1),
+                timeout: Duration::from_secs(args.timeout.max(1)),
+                user_agent: args.user_agent.clone(),
+                delay: Duration::from_millis(args.delay_ms),
+                create_redirect_stubs: !args.no_redirect_stubs,
+            };
+            let add_summary = add_pages_to_existing_site(&add_cfg).await?;
+            print_add_pages_summary(&add_summary);
+            if !add_summary.failed.is_empty() && add_summary.pages_added.is_empty() {
+                had_failure = true;
+            }
+        }
+
         if args.fix_redirects {
             let fix_summary = fix_redirects_from_report(
                 &args.output,
@@ -65,11 +102,15 @@ async fn main() -> anyhow::Result<ExitCode> {
             let check_report = check_static_site(&args.output, args.report.as_deref()).await?;
             print_check_report(&check_report);
             if !check_report.is_clean() {
-                return Ok(ExitCode::FAILURE);
+                had_failure = true;
             }
         }
 
-        return Ok(ExitCode::SUCCESS);
+        return Ok(if had_failure {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
     }
 
     let run_post_check = args.check;

@@ -3,7 +3,7 @@
 Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostruirlo localmente come sito statico puro (HTML, CSS, JS, immagini, font), pronto per qualsiasi hosting statico senza PHP né database.
 
 ## Funzionalità principali
-- **Crawling concorrente same-site** (`www.example.com == example.com`) con limite di concorrenza (`--concurrency`), `--delay-ms`, `--max-pages` e seeding opzionale da `sitemap.xml` / `sitemapindex`.
+- **Crawling concorrente same-site** (`www.example.com == example.com`) con limite di concorrenza (`--concurrency`), `--delay-ms`, `--max-pages`, seeding opzionale da `sitemap.xml` / `sitemapindex` e aggiunta di pagine orfane (es. *thank-you page*) con `--add-url` sia durante il crawl sia a posteriori su cartelle già scaricate.
 - **SEF URL Joomla puliti**: `/servizi/consulenza` viene salvato come `servizi/consulenza/index.html`.
 - **Riscrittura HTML e CSS completa**: link interni (`--link-mode root-relative|relative`), immagini (`src`, `srcset`, `data-src`, `data-sources`/`data-attrs` YOOtheme/UIkit), stili inline, `<style>`, `@import` e `@font-face` (`cssparser`).
 - **Pulizia Joomla**: rimozione `<meta name="generator">`, tag `<base>` same-site e token CSRF nascosti nei `<form>`.
@@ -43,6 +43,9 @@ cargo build --release
 # Ripara redirect interni su una cartella già scaricata e poi verifica
 ./target/release/joomla2static --fix-redirects --check --output ./dist
 
+# Aggiunge una pagina orfana (es. thank-you page) a una cartella già scaricata senza rifare il crawl
+./target/release/joomla2static --add-url /grazie.html --output ./dist
+
 # Anteprima estrazione e validazione form tramite API ECF (senza modificare nulla)
 ECF_API_KEY="ecf_..." ./target/release/joomla2static \
   --replace-forms --dry-run --output ./dist
@@ -68,4 +71,4 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 Apri [docs/guida-utente.html](docs/guida-utente.html) direttamente nel browser (funziona completamente offline) per consultare la guida completa e usare il **generatore interattivo di riga di comando**.
 
 ## Build multi-piattaforma (GitHub Actions)
-Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.4 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.
+Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.5 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.

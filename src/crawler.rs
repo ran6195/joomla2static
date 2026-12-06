@@ -3,18 +3,18 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 use url::Url;
 
-use crate::cli::Config;
+use crate::cli::{Config, LinkMode};
 use crate::downloader::{Downloader, FetchedResource, ResourceKind, save_to_disk};
 use crate::error::{AppError, AppResult};
 use crate::parser::{DynamicFinding, FormFinding};
 use crate::redirects::{RedirectFixSummary, apply_html_redirects};
-use crate::reporter::ProgressTracker;
+use crate::reporter::{MigrationReport, ProgressTracker};
 use crate::rewriter::{CssRewriteContext, HtmlRewriteContext, rewrite_css, rewrite_html};
 use crate::sitemap::load_sitemap_urls;
 use crate::url_utils::{is_excluded, looks_like_asset_path, normalize_url, url_to_local_path};
@@ -159,6 +159,24 @@ pub async fn crawl_site_with_shutdown(
             Err(err) => {
                 warn!(sitemap = %sitemap_url, error = %err, "failed to load sitemap; continuing with start URL only");
             }
+        }
+    }
+
+    // 2b. Seed queue with any explicitly requested --add-url pages (e.g. orphan thank-you pages).
+    for raw_extra in &config.extra_urls {
+        let Some(extra) = normalize_url(base_url, raw_extra) else {
+            warn!(url = %raw_extra, "skipping off-site --add-url entry");
+            continue;
+        };
+        if enqueued.insert(extra.clone()) {
+            if !looks_like_asset_path(&extra) {
+                pages_enqueued += 1;
+            }
+            info!(url = %extra, "seeded crawl queue with explicit --add-url");
+            queue.push_back(CrawlJob {
+                url: extra,
+                is_start_url: false,
+            });
         }
     }
 
@@ -651,4 +669,378 @@ async fn handle_fetched_resource(
             bytes_written: resource.body.len(),
         });
     }
+}
+
+/// Configuration for fetching one or more orphan pages (`--add-url`) into an already-crawled
+/// static site directory without re-crawling the whole website.
+#[derive(Debug, Clone)]
+pub struct AddPagesConfig {
+    pub output_dir: PathBuf,
+    pub report_path: Option<PathBuf>,
+    pub raw_urls: Vec<String>,
+    pub link_mode_override: Option<LinkMode>,
+    pub exclude_patterns: Vec<regex::Regex>,
+    pub concurrency: usize,
+    pub timeout: std::time::Duration,
+    pub user_agent: String,
+    pub delay: std::time::Duration,
+    pub create_redirect_stubs: bool,
+}
+
+/// Record of a page added to an existing static output directory.
+#[derive(Debug, Clone)]
+pub struct AddedPageRecord {
+    pub requested_url: Url,
+    pub final_url: Url,
+    pub relative_path: PathBuf,
+    pub bytes_written: usize,
+}
+
+/// Record of a failed `--add-url` attempt.
+#[derive(Debug, Clone)]
+pub struct AddPageFailure {
+    pub url: String,
+    pub reason: String,
+}
+
+/// Summary returned by [`add_pages_to_existing_site`].
+#[derive(Debug, Clone)]
+pub struct AddPagesSummary {
+    pub output_dir: PathBuf,
+    pub pages_added: Vec<AddedPageRecord>,
+    pub assets_downloaded: usize,
+    pub assets_reused: usize,
+    pub redirect_links_rewritten: usize,
+    pub redirect_stubs_created: usize,
+    pub failed: Vec<AddPageFailure>,
+}
+
+/// Downloads one or more specific pages (`--add-url`, e.g. orphan thank-you pages) plus any
+/// missing static assets they reference into an existing static output directory, reusing
+/// `start_url`, `link_mode`, and known internal redirects from `migration-report.json`.
+pub async fn add_pages_to_existing_site(
+    cfg: &AddPagesConfig,
+) -> anyhow::Result<AddPagesSummary> {
+    if cfg.raw_urls.is_empty() {
+        bail!("nessun URL specificato con --add-url");
+    }
+
+    let report_path = cfg
+        .report_path
+        .clone()
+        .unwrap_or_else(|| cfg.output_dir.join("migration-report.json"));
+
+    let existing_report: Option<MigrationReport> = match tokio::fs::read_to_string(&report_path)
+        .await
+    {
+        Ok(raw) => serde_json::from_str(&raw).ok(),
+        Err(_) => None,
+    };
+
+    let base_url: Url = if let Some(ref rep) = existing_report {
+        Url::parse(&rep.start_url)
+            .with_context(|| format!("start_url non valido in '{}'", report_path.display()))?
+    } else {
+        // Fallback when migration-report.json is absent: infer origin from first absolute --add-url.
+        let abs = cfg
+            .raw_urls
+            .iter()
+            .find_map(|raw| {
+                let t = raw.trim();
+                Url::parse(t)
+                    .ok()
+                    .filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+            })
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "impossibile determinare il dominio: '{}' non trovato; passa un URL completo (es. --add-url https://esempio.it/grazie.html)",
+                    report_path.display()
+                )
+            })?;
+        let mut origin = abs.clone();
+        origin.set_path("/");
+        origin.set_query(None);
+        origin.set_fragment(None);
+        origin
+    };
+
+    let link_mode = cfg.link_mode_override.unwrap_or_else(|| {
+        if existing_report
+            .as_ref()
+            .is_some_and(|r| r.link_mode.eq_ignore_ascii_case("relative"))
+        {
+            LinkMode::Relative
+        } else {
+            LinkMode::RootRelative
+        }
+    });
+
+    let mut all_redirects: Vec<(Url, Url)> = Vec::new();
+    if let Some(ref rep) = existing_report {
+        for r in &rep.redirects {
+            if r.external {
+                continue;
+            }
+            if let Ok(from_u) = Url::parse(&r.from)
+                && let Ok(to_u) = Url::parse(&r.to).or_else(|_| from_u.join(&r.to))
+            {
+                all_redirects.push((from_u, to_u));
+            }
+        }
+    }
+
+    let resolved_targets = Config::parse_extra_urls(&base_url, &cfg.raw_urls)
+        .context("URL --add-url non valido")?;
+
+    let dl_config = Config {
+        start_url: base_url.clone(),
+        sitemap_url: None,
+        extra_urls: Vec::new(),
+        output_dir: cfg.output_dir.clone(),
+        concurrency: cfg.concurrency.max(1),
+        exclude_patterns: cfg.exclude_patterns.clone(),
+        link_mode,
+        timeout: cfg.timeout,
+        user_agent: cfg.user_agent.clone(),
+        delay: cfg.delay,
+        max_pages: None,
+        report_path: None,
+        show_progress: false,
+        create_redirect_stubs: cfg.create_redirect_stubs,
+    };
+    let downloader = Downloader::new(&dl_config).context("failed to initialize HTTP downloader")?;
+
+    let mut summary = AddPagesSummary {
+        output_dir: cfg.output_dir.clone(),
+        pages_added: Vec::new(),
+        assets_downloaded: 0,
+        assets_reused: 0,
+        redirect_links_rewritten: 0,
+        redirect_stubs_created: 0,
+        failed: Vec::new(),
+    };
+
+    let mut asset_queue: VecDeque<Url> = VecDeque::new();
+    let mut assets_seen: HashSet<Url> = HashSet::new();
+
+    // 1. Fetch each requested page/URL without following outgoing page links.
+    for target in resolved_targets {
+        let Some(norm_req) = normalize_url(&base_url, &target) else {
+            summary.failed.push(AddPageFailure {
+                url: target.to_string(),
+                reason: format!("URL fuori dominio rispetto a {base_url}"),
+            });
+            continue;
+        };
+
+        let resource = match downloader.fetch(&norm_req).await {
+            Ok(res) => res,
+            Err(err) => {
+                summary.failed.push(AddPageFailure {
+                    url: norm_req.to_string(),
+                    reason: err.to_string(),
+                });
+                continue;
+            }
+        };
+
+        if (300..400).contains(&resource.status) {
+            let loc = resource
+                .redirect_location
+                .unwrap_or_else(|| resource.final_url.to_string());
+            summary.failed.push(AddPageFailure {
+                url: norm_req.to_string(),
+                reason: format!("redirect esterno ({}) verso {loc}", resource.status),
+            });
+            continue;
+        }
+
+        if resource.status >= 400 {
+            summary.failed.push(AddPageFailure {
+                url: norm_req.to_string(),
+                reason: format!("HTTP {}", resource.status),
+            });
+            continue;
+        }
+
+        let norm_final = normalize_url(&base_url, &resource.final_url)
+            .unwrap_or_else(|| resource.final_url.clone());
+        let is_html = resource.kind == ResourceKind::Html;
+
+        if norm_final != norm_req && is_html {
+            all_redirects.push((norm_req.clone(), norm_final.clone()));
+        }
+
+        let rel_path = match url_to_local_path(&norm_final, is_html) {
+            Ok(p) => p,
+            Err(err) => {
+                summary.failed.push(AddPageFailure {
+                    url: norm_req.to_string(),
+                    reason: err.to_string(),
+                });
+                continue;
+            }
+        };
+
+        if is_html {
+            let ctx = HtmlRewriteContext {
+                base_url: &base_url,
+                current_url: &resource.final_url,
+                current_doc_path: &rel_path,
+                exclude_patterns: &cfg.exclude_patterns,
+                link_mode,
+            };
+            let rewritten = match rewrite_html(&resource.body, &ctx) {
+                Ok(out) => out,
+                Err(err) => {
+                    summary.failed.push(AddPageFailure {
+                        url: norm_req.to_string(),
+                        reason: err.to_string(),
+                    });
+                    continue;
+                }
+            };
+
+            save_to_disk(&cfg.output_dir, &rel_path, &rewritten.html).await?;
+
+            for asset_url in rewritten.analysis.asset_links {
+                if assets_seen.insert(asset_url.clone()) {
+                    if let Ok(asset_rel) = url_to_local_path(&asset_url, false)
+                        && cfg.output_dir.join(&asset_rel).is_file()
+                    {
+                        summary.assets_reused += 1;
+                        continue;
+                    }
+                    asset_queue.push_back(asset_url);
+                }
+            }
+
+            summary.pages_added.push(AddedPageRecord {
+                requested_url: norm_req,
+                final_url: norm_final,
+                relative_path: rel_path,
+                bytes_written: rewritten.html.len(),
+            });
+        } else {
+            save_to_disk(&cfg.output_dir, &rel_path, &resource.body).await?;
+            summary.pages_added.push(AddedPageRecord {
+                requested_url: norm_req,
+                final_url: norm_final,
+                relative_path: rel_path,
+                bytes_written: resource.body.len(),
+            });
+        }
+    }
+
+    // 2. Fetch ONLY missing static assets referenced by the newly added page(s) (and nested CSS).
+    while let Some(asset_url) = asset_queue.pop_front() {
+        let Ok(resource) = downloader.fetch(&asset_url).await else {
+            warn!(url = %asset_url, "failed to fetch missing asset for --add-url page");
+            continue;
+        };
+        if resource.status >= 300 {
+            continue;
+        }
+        let norm_final = normalize_url(&base_url, &resource.final_url)
+            .unwrap_or_else(|| resource.final_url.clone());
+        let Ok(rel_path) = url_to_local_path(&norm_final, false) else {
+            continue;
+        };
+
+        let bytes_to_save = if resource.kind == ResourceKind::Css {
+            let css_text = String::from_utf8_lossy(&resource.body);
+            let css_ctx = CssRewriteContext {
+                base_url: &base_url,
+                current_url: &resource.final_url,
+                current_doc_path: &rel_path,
+                exclude_patterns: &cfg.exclude_patterns,
+                link_mode,
+            };
+            let css_out = rewrite_css(&css_text, &css_ctx);
+            for nested in css_out.asset_links {
+                if assets_seen.insert(nested.clone()) {
+                    if let Ok(nested_rel) = url_to_local_path(&nested, false)
+                        && cfg.output_dir.join(&nested_rel).is_file()
+                    {
+                        summary.assets_reused += 1;
+                        continue;
+                    }
+                    asset_queue.push_back(nested);
+                }
+            }
+            css_out.css.into_bytes()
+        } else {
+            resource.body.clone()
+        };
+
+        if save_to_disk(&cfg.output_dir, &rel_path, &bytes_to_save)
+            .await
+            .is_ok()
+        {
+            summary.assets_downloaded += 1;
+            if norm_final != asset_url
+                && let Ok(req_rel) = url_to_local_path(&asset_url, false)
+                && req_rel != rel_path
+            {
+                let _ = save_to_disk(&cfg.output_dir, &req_rel, &bytes_to_save).await;
+            }
+        }
+    }
+
+    // 3. Apply known internal redirects so links inside the added page stay 404-free.
+    if !all_redirects.is_empty() && !summary.pages_added.is_empty() {
+        match apply_html_redirects(
+            &cfg.output_dir,
+            &all_redirects,
+            link_mode,
+            cfg.create_redirect_stubs,
+        )
+        .await
+        {
+            Ok(fix) => {
+                summary.redirect_links_rewritten = fix.links_rewritten;
+                summary.redirect_stubs_created = fix.stubs_created;
+            }
+            Err(err) => {
+                warn!(error = %err, "failed to apply redirect fixes after --add-url");
+            }
+        }
+    }
+
+    Ok(summary)
+}
+
+/// Prints a concise Italian terminal summary for standalone `--add-url`.
+pub fn print_add_pages_summary(summary: &AddPagesSummary) {
+    println!();
+    println!("=== Aggiunta pagine extra (--add-url) ===");
+    println!("Directory:              {}", summary.output_dir.display());
+    println!("Pagine scaricate:       {}", summary.pages_added.len());
+    println!(
+        "Asset:                  {} scaricati, {} già presenti riutilizzati",
+        summary.assets_downloaded, summary.assets_reused
+    );
+    if summary.redirect_links_rewritten > 0 || summary.redirect_stubs_created > 0 {
+        println!(
+            "Redirect sistemati:     {} link riscritti, {} stub creati",
+            summary.redirect_links_rewritten, summary.redirect_stubs_created
+        );
+    }
+
+    for page in &summary.pages_added {
+        println!(
+            "  + {} -> {} ({} B)",
+            page.final_url,
+            page.relative_path.display(),
+            page.bytes_written
+        );
+    }
+
+    if !summary.failed.is_empty() {
+        println!("\nErrori ({}):", summary.failed.len());
+        for err in &summary.failed {
+            println!("  - {} -> {}", err.url, err.reason);
+        }
+    }
+    println!();
 }
