@@ -55,6 +55,15 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 ./target/release/joomla2static --render-report ./dist/migration-report.json
 ```
 
+## Primo avvio dei binari scaricati (macOS / Windows / Linux)
+- **macOS (Gatekeeper):** se macOS blocca il binario scaricato dal browser (*"Apple non è in grado di verificare..."*), sbloccalo una sola volta da terminale con:
+  ```bash
+  xattr -d com.apple.quarantine ./joomla2static && chmod +x ./joomla2static
+  ```
+  oppure clicca **Fine** e poi **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque**.
+- **Windows (SmartScreen):** clicca **Ulteriori informazioni → Esegui comunque**, oppure da PowerShell esegui `Unblock-File .\joomla2static.exe`.
+- **Linux:** `chmod +x ./joomla2static`.
+
 ## Guida utente interattiva
 Apri [docs/guida-utente.html](docs/guida-utente.html) direttamente nel browser (funziona completamente offline) per consultare la guida completa e usare il **generatore interattivo di riga di comando**.
 

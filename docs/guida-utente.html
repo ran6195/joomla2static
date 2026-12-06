@@ -620,6 +620,7 @@ footer {
     </div>
     <nav class="nav-pills" aria-label="Indice della guida">
       <a href="#generatore">Generatore comando</a>
+      <a href="#primo-avvio">Primo avvio (macOS / Win)</a>
       <a href="#workflow">Flusso consigliato</a>
       <a href="#funzionalita">Tutte le funzionalità</a>
       <a href="#riferimento">Tabella opzioni CLI</a>
@@ -984,6 +985,35 @@ footer {
     </div>
   </section>
 
+  <!-- PRIMO AVVIO SU MACOS / WINDOWS / LINUX -->
+  <section class="card" id="primo-avvio">
+    <h2>Primo avvio (macOS, Windows e Linux)</h2>
+    <p class="section-sub">I binari scaricati dal browser da GitHub Releases non sono firmati con certificati a pagamento, quindi al primo lancio il sistema operativo può chiedere una conferma una tantum.</p>
+    <div class="feature-grid">
+      <article class="feature-card">
+        <h3>macOS (Gatekeeper)</h3>
+        <p>Se appare <em>"Apple non è in grado di verificare che joomla2static non contenga malware"</em>:<br>
+        <strong>Da Terminale (più veloce):</strong><br>
+        <code>xattr -d com.apple.quarantine ./joomla2static &amp;&amp; chmod +x ./joomla2static</code><br>
+        <strong>Senza Terminale:</strong> clicca <em>Fine</em> → apri <strong>Impostazioni di Sistema → Privacy e sicurezza</strong> → scorri in basso → clicca <strong>Apri comunque</strong>.</p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Windows (SmartScreen)</h3>
+        <p>Se appare <em>"PC protetto da Windows"</em>, clicca <strong>Ulteriori informazioni → Esegui comunque</strong>.<br>
+        Da PowerShell puoi anche sbloccare subito il file scaricato con:<br>
+        <code>Unblock-File .\joomla2static.exe</code></p>
+      </article>
+
+      <article class="feature-card">
+        <h3>Linux</h3>
+        <p>Rendi eseguibile il file scaricato una sola volta:<br>
+        <code>chmod +x ./joomla2static</code><br>
+        Se scarichi il binario direttamente con <code>curl -LO &lt;url&gt;</code> (su macOS o Linux) non viene applicata alcuna quarantena.</p>
+      </article>
+    </div>
+  </section>
+
   <!-- WORKFLOW -->
   <section class="card" id="workflow">
     <h2>Flusso di lavoro consigliato</h2>
@@ -1118,7 +1148,7 @@ footer {
 
       <details>
         <summary>Cosa devo fare con i moduli di contatto (<code>&lt;form&gt;</code>) segnalati nel report?</summary>
-        <p>Un sito statico non ha PHP sul server, quindi i form Joomla non possono più inviare email da soli. Apri <code>migration-report.html</code>: nella prima sezione trovi l'elenco esatto di tutte le pagine con <code>&lt;form&gt;</code> da collegare a un servizio esterno (es. Formspree, Basin, Netlify Forms, Cloudflare Worker o un endpoint API dedicato).</p>
+        <p>Un sito statico non ha PHP sul server, quindi i form Joomla non possono inviare email da soli. Con <strong>v0.1.2</strong> puoi automatizzare tutto usando <code>--replace-forms</code> (tab <strong>3. Form (API ECF)</strong> del generatore): il tool estrae i campi, rileva stile e font del sito, pubblica il form su ECF e sostituisce il <code>&lt;form&gt;</code> nell'HTML. In alternativa puoi usare l'elenco in <code>migration-report.html</code> per collegarli manualmente a un servizio esterno.</p>
       </details>
 
       <details>
