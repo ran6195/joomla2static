@@ -68,4 +68,4 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 Apri [docs/guida-utente.html](docs/guida-utente.html) direttamente nel browser (funziona completamente offline) per consultare la guida completa e usare il **generatore interattivo di riga di comando**.
 
 ## Build multi-piattaforma (GitHub Actions)
-Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.2 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.
+Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.3 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.

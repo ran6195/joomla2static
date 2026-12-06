@@ -421,7 +421,7 @@ pub async fn replace_forms_in_site(
             }
             (rec, true)
         } else {
-            let idempotency_key = build_idempotency_key(&site_ctx.site_slug, &fp);
+            let idempotency_key = build_idempotency_key(&site_ctx.site_slug, &payload);
             let created =
                 create_remote_form(&http_client, &base_api_url, api_key, &idempotency_key, &payload)
                     .await
@@ -2235,9 +2235,15 @@ fn fnv1a_64(bytes: &[u8], offset: u64) -> u64 {
     hash
 }
 
-fn build_idempotency_key(site_slug: &str, fingerprint: &str) -> String {
+/// Computes a deterministic `Idempotency-Key` (<= 128 chars) derived from the full
+/// serialized [`EcfFormCreateRequest`] payload so identical retries replay safely (`200 OK`)
+/// while changing status, theme, or notification settings never triggers `HTTP 409`.
+fn build_idempotency_key(site_slug: &str, payload: &EcfFormCreateRequest) -> String {
+    let serialized = serde_json::to_vec(payload).unwrap_or_default();
+    let h1 = fnv1a_64(&serialized, 0xcbf29ce484222325);
+    let h2 = fnv1a_64(&serialized, 0x84222325cbf29ce4);
     let slug = truncate_chars(site_slug, 48);
-    let key = format!("j2s-{slug}-{fingerprint}");
+    let key = format!("j2s-p-{slug}-{h1:016x}{h2:016x}");
     truncate_chars(&key, 128)
 }
 
@@ -2473,5 +2479,54 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn idempotency_key_changes_when_status_or_style_changes_to_prevent_409() {
+        let base_payload = EcfFormCreateRequest {
+            name: "Contatti".to_string(),
+            description: None,
+            status: "draft".to_string(),
+            style: None,
+            notify_enabled: None,
+            notify_recipients: None,
+            notify_reply_to_field: None,
+            fields: vec![EcfFieldInput {
+                key: "email".to_string(),
+                label: "Email".to_string(),
+                field_type: "email".to_string(),
+                required: true,
+                placeholder: None,
+                options: None,
+                validation: None,
+                sort_order: 0,
+            }],
+        };
+
+        let mut active_payload = base_payload.clone();
+        active_payload.status = "active".to_string();
+
+        let mut styled_payload = active_payload.clone();
+        styled_payload.style = Some(EcfStyleInput {
+            theme: EcfThemeInput {
+                primary: Some("#346ba8".to_string()),
+                ..EcfThemeInput::default()
+            },
+        });
+
+        // Structural fingerprint stays identical for deduplication across pages...
+        assert_eq!(
+            compute_form_fingerprint(&base_payload),
+            compute_form_fingerprint(&active_payload)
+        );
+        // ...while Idempotency-Key changes whenever any payload field changes.
+        let k_draft = build_idempotency_key("example_it", &base_payload);
+        let k_active = build_idempotency_key("example_it", &active_payload);
+        let k_styled = build_idempotency_key("example_it", &styled_payload);
+
+        assert_ne!(k_draft, k_active);
+        assert_ne!(k_active, k_styled);
+        assert_eq!(k_styled, build_idempotency_key("example_it", &styled_payload));
+        assert!(k_styled.len() <= 128);
     }
 }
