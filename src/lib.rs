@@ -1,5 +1,6 @@
 //! Core library for `joomla2static`.
 
+pub mod astro_exporter;
 pub mod checker;
 pub mod cleaner;
 pub mod cli;

@@ -48,7 +48,7 @@ pub enum EcfFormStatus {
 )]
 pub struct CliArgs {
     /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
-    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "convert_links", "clean_joomla", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end", "zip", "zip_name"])]
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "convert_links", "clean_joomla", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end", "zip", "zip_name", "export_astro"])]
     pub url: Option<String>,
 
     /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
@@ -131,6 +131,16 @@ pub struct CliArgs {
     /// Custom filename (inside `--output`) or path for the `.zip` archive (implies `--zip`).
     #[arg(long = "zip-name", value_name = "FILE")]
     pub zip_name: Option<PathBuf>,
+
+    /// Export `--output` into a ready-to-run Astro 5 + Sveltia CMS project in `<ASTRO_DIR>`
+    /// (shared Header/Footer/Layout, timed NoticeBanner, Markdown blog collection, `/admin/`).
+    #[arg(long = "export-astro", value_name = "ASTRO_DIR")]
+    pub export_astro: Option<PathBuf>,
+
+    /// Optional site-relative blog/news listing page to automatically extract into Markdown posts
+    /// when using `--export-astro` (e.g. `/novita-arredo-bagno-a-bologna.html` or `/blog/`).
+    #[arg(long = "astro-blog", value_name = "BLOG_PATH")]
+    pub astro_blog: Option<String>,
 
     /// Start a local static preview web server for `--output` instead of crawling.
     #[arg(long, default_value_t = false)]

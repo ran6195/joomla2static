@@ -6,7 +6,7 @@ use thiserror::Error;
 /// Core error type for crawling, URL handling, HTTP fetching, and storage.
 #[derive(Debug, Error)]
 pub enum AppError {
-    #[error("missing required --url argument (unless running with --serve, --render-report, --check, --fix-redirects, --convert-links, --clean-joomla, --replace-forms, --add-url, --inject-*, or --zip)")]
+    #[error("missing required --url argument (unless running with --serve, --render-report, --check, --fix-redirects, --convert-links, --clean-joomla, --replace-forms, --add-url, --inject-*, --zip, or --export-astro)")]
     MissingUrl,
 
     #[error("invalid URL '{input}': {source}")]

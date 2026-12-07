@@ -8,6 +8,9 @@ use clap::Parser;
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
+use joomla2static::astro_exporter::{
+    AstroExportConfig, export_astro_project, print_astro_export_summary,
+};
 use joomla2static::checker::{check_static_site, print_check_report};
 use joomla2static::cleaner::{
     CleanJoomlaConfig, clean_joomla_artifacts_in_site, print_clean_joomla_summary,
@@ -34,12 +37,14 @@ async fn main() -> anyhow::Result<ExitCode> {
         || !args.inject_body_start.is_empty()
         || !args.inject_body_end.is_empty();
     let run_zip = args.zip || args.zip_name.is_some();
+    let run_export_astro = args.export_astro.is_some();
     let offline_mode = args.serve
         || args.render_report.is_some()
         || (args.url.is_none()
             && (!args.extra_urls.is_empty()
                 || has_inject
                 || run_zip
+                || run_export_astro
                 || args.check
                 || args.fix_redirects
                 || args.clean_joomla
@@ -65,11 +70,12 @@ async fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    // Post-crawl maintenance mode (--add-url, --fix-redirects, --clean-joomla, --convert-links, --replace-forms, --inject-*, --check, and/or --zip without --url).
+    // Post-crawl maintenance mode (--add-url, --fix-redirects, --clean-joomla, --convert-links, --replace-forms, --inject-*, --check, --zip, and/or --export-astro without --url).
     if args.url.is_none()
         && (!args.extra_urls.is_empty()
             || has_inject
             || run_zip
+            || run_export_astro
             || args.fix_redirects
             || args.clean_joomla
             || args.convert_links
@@ -157,6 +163,11 @@ async fn main() -> anyhow::Result<ExitCode> {
             print_zip_summary(&zip_summary);
         }
 
+        if let Some(astro_cfg) = build_astro_export_config(&args) {
+            let astro_summary = export_astro_project(&astro_cfg).await?;
+            print_astro_export_summary(&astro_summary);
+        }
+
         return Ok(if had_failure {
             ExitCode::FAILURE
         } else {
@@ -181,6 +192,7 @@ async fn main() -> anyhow::Result<ExitCode> {
     } else {
         None
     };
+    let post_astro_cfg = build_astro_export_config(&args);
 
     let config = Config::try_from(args).context("invalid CLI configuration")?;
 
@@ -220,11 +232,27 @@ async fn main() -> anyhow::Result<ExitCode> {
         print_zip_summary(&zip_summary);
     }
 
+    if let Some(astro_cfg) = post_astro_cfg {
+        let astro_summary = export_astro_project(&astro_cfg).await?;
+        print_astro_export_summary(&astro_summary);
+    }
+
     if had_check_failure {
         return Ok(ExitCode::FAILURE);
     }
 
     Ok(ExitCode::SUCCESS)
+}
+
+fn build_astro_export_config(args: &CliArgs) -> Option<AstroExportConfig> {
+    args.export_astro
+        .as_ref()
+        .map(|target_dir| AstroExportConfig {
+            output_dir: args.output.clone(),
+            target_dir: target_dir.clone(),
+            blog_index: args.astro_blog.clone(),
+            report_path: args.report.clone(),
+        })
 }
 
 fn build_zip_config(args: &CliArgs) -> ZipConfig {
