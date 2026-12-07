@@ -611,7 +611,7 @@ footer {
   <header class="hero">
     <div class="hero-top">
       <div>
-        <h1>joomla2static <span class="badge">v0.1.7</span> <span class="badge badge-ok">Guida Utente</span></h1>
+        <h1>joomla2static <span class="badge">v0.1.8</span> <span class="badge badge-ok">Guida Utente</span></h1>
         <p>Converti un sito Joomla in un sito statico puro (HTML, CSS, JS, immagini e font), pronto per qualsiasi hosting statico senza PHP né database. Usa il generatore qui sotto per costruire subito il comando esatto per le tue esigenze.</p>
       </div>
       <button type="button" class="icon-btn" id="themeToggle" title="Cambia tema chiaro/scuro">
@@ -776,7 +776,7 @@ footer {
 
               <div class="field">
                 <label for="userAgent">User-Agent personalizzato (<code>--user-agent</code>)</label>
-                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.7">
+                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.8">
                 <span class="hint">Lascia vuoto per il valore predefinito.</span>
               </div>
 
@@ -848,6 +848,13 @@ footer {
               <span>
                 <span class="check-title">Ripara redirect interni (<code>--fix-redirects</code>)</span>
                 <span class="check-desc">Legge i redirect interni da <code>migration-report.json</code>, riscrive i link HTML verso la destinazione finale e crea gli stub sui vecchi URL.</span>
+              </span>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="cfDoConvert">
+              <span>
+                <span class="check-title">Converti link offline in root-relative / relativi (<code>--convert-links</code>)</span>
+                <span class="check-desc">Riscrive tutti i link locali in HTML, CSS, <code>srcset</code>, YOOtheme e stub verso <code>root-relative</code> (<code>/pagina/</code>, default) o verso il <code>--link-mode</code> scelto sotto.</span>
               </span>
             </label>
             <label class="check-item">
@@ -1183,7 +1190,7 @@ footer {
           </tr>
         </thead>
         <tbody>
-          <tr><td><code>-u, --url &lt;URL&gt;</code></td><td>—</td><td>URL di partenza del sito Joomla (obbligatorio tranne con <code>--serve</code>, <code>--check</code>, <code>--fix-redirects</code>, <code>--replace-forms</code>, <code>--add-url</code>, <code>--inject-*</code>, <code>--zip</code> o <code>--render-report</code>).</td></tr>
+          <tr><td><code>-u, --url &lt;URL&gt;</code></td><td>—</td><td>URL di partenza del sito Joomla (obbligatorio tranne con <code>--serve</code>, <code>--check</code>, <code>--fix-redirects</code>, <code>--convert-links</code>, <code>--replace-forms</code>, <code>--add-url</code>, <code>--inject-*</code>, <code>--zip</code> o <code>--render-report</code>).</td></tr>
           <tr><td><code>-o, --output &lt;DIR&gt;</code></td><td><code>./dist</code></td><td>Cartella locale dove salvare o verificare il sito statico.</td></tr>
           <tr><td><code>-s, --sitemap &lt;URL&gt;</code></td><td>—</td><td>URL di <code>sitemap.xml</code> o <code>sitemapindex</code> per includere pagine non linkate dalla home.</td></tr>
           <tr><td><code>--add-url &lt;URL&gt;</code></td><td>—</td><td>Aggiunge una o più pagine orfane (es. <code>/grazie.html</code>, ripetibile). Usabile durante il crawl oppure da solo su <code>--output</code> senza rifare il crawl.</td></tr>
@@ -1194,6 +1201,7 @@ footer {
           <tr><td><code>--no-default-excludes</code></td><td><code>false</code></td><td>Disattiva le esclusioni Joomla integrate (<code>/administrator/</code>, <code>/component/</code>, <code>tmpl=component</code>, ecc.).</td></tr>
           <tr><td><code>--check</code></td><td><code>false</code></td><td>Verifica offline tutti i link interni e gli asset in <code>--output</code> cercando eventuali 404. Usabile da solo o a fine crawl.</td></tr>
           <tr><td><code>--fix-redirects</code></td><td><code>false</code></td><td>Ripara offline i redirect interni in <code>--output</code> leggendo <code>migration-report.json</code> (riscrive link + crea stub).</td></tr>
+          <tr><td><code>--convert-links</code></td><td><code>false</code></td><td>Converte offline tutti i link locali (HTML, CSS, <code>srcset</code>, YOOtheme e stub) in <code>--output</code> verso <code>--link-mode</code> (default: <code>root-relative</code>).</td></tr>
           <tr><td><code>--no-redirect-stubs</code></td><td><code>false</code></td><td>Non crea i file HTML stub di redirect sui vecchi URL (esegue comunque la riscrittura dei link).</td></tr>
           <tr><td><code>--replace-forms</code></td><td><code>false</code></td><td>Estrae i <code>&lt;form&gt;</code> da <code>--output</code>, li ricrea via API ECF e li sostituisce con lo snippet embed.</td></tr>
           <tr><td><code>--forms-api-url &lt;URL&gt;</code></td><td><code>https://ecf.edysma.com</code></td><td>URL base dell'API REST ECF usata da <code>--replace-forms</code>.</td></tr>
@@ -1213,7 +1221,7 @@ footer {
           <tr><td><code>--render-report &lt;JSON&gt;</code></td><td>—</td><td>Rigenera <code>migration-report.html</code> partendo da un <code>migration-report.json</code> esistente.</td></tr>
           <tr><td><code>--max-pages &lt;N&gt;</code></td><td>—</td><td>Limita il numero massimo di pagine HTML scaricate (utile per prove rapide).</td></tr>
           <tr><td><code>--timeout &lt;SEC&gt;</code></td><td><code>30</code></td><td>Timeout per singola richiesta HTTP in secondi.</td></tr>
-          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.7</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
+          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.8</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
           <tr><td><code>--report &lt;PATH&gt;</code></td><td><code>&lt;output&gt;/migration-report.json</code></td><td>Percorso personalizzato per il file report JSON (e relativo HTML).</td></tr>
           <tr><td><code>--no-report</code></td><td><code>false</code></td><td>Disabilita la generazione dei file di report.</td></tr>
           <tr><td><code>--no-progress</code></td><td><code>false</code></td><td>Disabilita la barra di avanzamento interattiva su terminale.</td></tr>
@@ -1250,7 +1258,7 @@ footer {
   </section>
 
   <footer>
-    joomla2static v0.1.7 — Guida utente interattiva offline (nessuna dipendenza esterna).
+    joomla2static v0.1.8 — Guida utente interattiva offline (nessuna dipendenza esterna).
   </footer>
 </div>
 
@@ -1449,6 +1457,7 @@ footer {
     $("cfOutputDir").value = "./dist";
     $("cfExtraUrlsText").value = "";
     $("cfDoFix").checked = true;
+    $("cfDoConvert").checked = false;
     $("cfDoCheck").checked = true;
     $("cfDoZip").checked = false;
     $("cfZipName").value = "";
@@ -1641,6 +1650,7 @@ footer {
 
     } else if (activeMode === "checkfix") {
       const doFix = $("cfDoFix").checked;
+      const doConvert = $("cfDoConvert").checked;
       const doCheck = $("cfDoCheck").checked;
       const doZip = $("cfDoZip").checked;
       const cfZipName = $("cfZipName").value.trim();
@@ -1650,8 +1660,8 @@ footer {
         .filter(Boolean);
       $("cfNoStubsWrap").classList.toggle("hidden", !doFix);
 
-      if (!doFix && !doCheck && !doZip && !cfZipName && cfExtras.length === 0) {
-        warnings.push("Seleziona almeno un'azione (aggiungi URL, ripara redirect, verifica link o crea ZIP).");
+      if (!doFix && !doConvert && !doCheck && !doZip && !cfZipName && cfExtras.length === 0) {
+        warnings.push("Seleziona almeno un'azione (aggiungi URL, ripara redirect, converti link, verifica o crea ZIP).");
       }
       cfExtras.forEach((u) => groups.push({ flag: "--add-url", value: u }));
       if (cfExtras.length > 0) {
@@ -1665,6 +1675,11 @@ footer {
         } else {
           notes.push("Riscrive i link HTML dei redirect interni e crea file stub ai vecchi URL usando migration-report.json.");
         }
+      }
+      if (doConvert) {
+        groups.push({ flag: "--convert-links" });
+        const targetLm = $("cfLinkMode").value || "root-relative";
+        notes.push("Converte offline tutti i link locali (HTML, CSS, srcset, YOOtheme e stub) in formato '" + targetLm + "'.");
       }
       if (doCheck) {
         groups.push({ flag: "--check" });
@@ -1685,10 +1700,10 @@ footer {
       if (rep) groups.push({ flag: "--report", value: rep });
 
       const lm = $("cfLinkMode").value;
-      if (doFix && lm) {
+      if ((doFix || doConvert) && lm) {
         groups.push({ flag: "--link-mode", value: lm });
         notes.push("Forza lo stile dei link riscritti su '" + lm + "'.");
-      } else if (doFix) {
+      } else if (doFix && !doConvert) {
         notes.push("Rileva automaticamente lo stile dei link (relative / root-relative) dal report JSON.");
       }
 

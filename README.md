@@ -10,6 +10,7 @@ Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostr
 - **Gestione automatica dei redirect HTML**: a fine crawl riscrive in-place tutti gli `<a href>` / `<area href>` puntando direttamente alla destinazione canonica (gestendo sottodirectory, catene `A → B → C` e `#fragment`) e crea stub HTML di redirect ai vecchi URL (`<link rel="canonical">`, `<meta http-equiv="refresh">` e fallback JS). Gli stub possono essere disattivati con `--no-redirect-stubs`.
 - **Verifica locale offline (`--check`)**: scansiona tutti i file HTML e CSS nella cartella di output verificando che ogni link interno e asset (`href`, `src`, `srcset`, `data-src`, `data-sources`, CSS `url(...)` / `@import`) esista su disco; segnala eventuali 404 locali, distingue i redirect risolvibili con `--fix-redirects` dai 404 già presenti sul sito sorgente ed esce con exit code `1` se rileva link rotti.
 - **Riparazione redirect offline (`--fix-redirects`)**: applica la riscrittura dei link e la generazione degli stub su cartelle già scaricate leggendo i redirect interni da `migration-report.json` (rileva automaticamente `link_mode` dal report ed è combinabile con `--check`).
+- **Conversione link offline (`--convert-links`)**: converte in pochi millisecondi tutti i link e gli asset locali (HTML, `srcset`, attributi YOOtheme `data-*`, `<style>`, file `.css` e stub di redirect) di una cartella già scaricata da `relative` a `root-relative` (`/contatti/`, `/images/logo.png`, default) oppure viceversa con `--link-mode relative`, aggiornando anche `link_mode` in `migration-report.json`.
 - **Migrazione automatica dei `<form>` via API ECF (`--replace-forms`)**: estrae i campi dei moduli di contatto (escludendo login/ricerche/hidden), deduplica i form identici tra pagine, rileva automaticamente lo stile del sito (colori, `border-radius`, Google Font) per `style.theme` (disattivabile con `--no-auto-style`), li crea e pubblica via API REST ECF (`status: "active"` di default, oppure `--forms-status draft`, con `Idempotency-Key` e cache `forms-map.json`) e sostituisce i `<form>` con lo snippet embed + `embed.js`. Supporta `--dry-run` (con validazione `/api/v1/forms/preview`).
 - **Iniezione snippet HTML/JS globali (`--inject-head`, `--inject-body-start`, `--inject-body-end`)**: inietta o aggiorna in modo idempotente codice di template (es. Google Tag Manager, GA4, banner cookie, chat) su tutte le pagine HTML di `--output` (saltando `migration-report.html` e gli stub di redirect). Passando un file vuoto per uno slot rimuove il blocco precedentemente iniettato.
 - **Pacchetto ZIP pronto per la produzione (`--zip`, `--zip-name`)**: genera nella cartella `--output` un archivio `.zip` (default `<output>/<nome-cartella>.zip`) pronto per essere copiato ed estratto direttamente nella webroot del server in esercizio, escludendo automaticamente `migration-report.json`, `migration-report.html`, `forms-map.json`, file di sistema (`.DS_Store`, `Thumbs.db`, `._*`) e lo ZIP stesso.
@@ -44,6 +45,9 @@ cargo build --release
 
 # Ripara redirect interni su una cartella già scaricata e poi verifica
 ./target/release/joomla2static --fix-redirects --check --output ./dist
+
+# Converte offline tutti i link di una cartella già scaricata da relativi a root-relative (/...) e verifica
+./target/release/joomla2static --convert-links --check --output ./dist
 
 # Aggiunge una pagina orfana (es. thank-you page) a una cartella già scaricata senza rifare il crawl
 ./target/release/joomla2static --add-url /grazie.html --output ./dist
@@ -85,4 +89,4 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 Apri [docs/guida-utente.html](docs/guida-utente.html) direttamente nel browser (funziona completamente offline) per consultare la guida completa e usare il **generatore interattivo di riga di comando**.
 
 ## Build multi-piattaforma (GitHub Actions)
-Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.7 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.
+Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.8 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.

@@ -9,7 +9,10 @@ use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
 use joomla2static::checker::{check_static_site, print_check_report};
-use joomla2static::cli::{CliArgs, Config};
+use joomla2static::cli::{CliArgs, Config, LinkMode};
+use joomla2static::converter::{
+    ConvertLinksConfig, convert_site_links, print_convert_links_summary,
+};
 use joomla2static::crawler::{
     AddPagesConfig, add_pages_to_existing_site, print_add_pages_summary,
 };
@@ -36,6 +39,7 @@ async fn main() -> anyhow::Result<ExitCode> {
                 || run_zip
                 || args.check
                 || args.fix_redirects
+                || args.convert_links
                 || args.replace_forms));
     init_tracing(args.verbose, !args.no_progress && !offline_mode);
 
@@ -57,12 +61,13 @@ async fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    // Post-crawl maintenance mode (--add-url, --fix-redirects, --replace-forms, --inject-*, --check, and/or --zip without --url).
+    // Post-crawl maintenance mode (--add-url, --fix-redirects, --convert-links, --replace-forms, --inject-*, --check, and/or --zip without --url).
     if args.url.is_none()
         && (!args.extra_urls.is_empty()
             || has_inject
             || run_zip
             || args.fix_redirects
+            || args.convert_links
             || args.replace_forms
             || args.check)
     {
@@ -100,6 +105,16 @@ async fn main() -> anyhow::Result<ExitCode> {
             )
             .await?;
             print_redirect_fix_summary(&fix_summary, &args.output);
+        }
+
+        if args.convert_links {
+            let convert_cfg = ConvertLinksConfig {
+                output_dir: args.output.clone(),
+                target_mode: args.link_mode.unwrap_or(LinkMode::RootRelative),
+                report_path: args.report.clone(),
+            };
+            let convert_summary = convert_site_links(&convert_cfg).await?;
+            print_convert_links_summary(&convert_summary, &args.output);
         }
 
         if args.replace_forms {

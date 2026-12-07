@@ -2,6 +2,7 @@
 
 pub mod checker;
 pub mod cli;
+pub mod converter;
 pub mod crawler;
 pub mod downloader;
 pub mod error;

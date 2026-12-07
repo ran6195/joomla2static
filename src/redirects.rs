@@ -378,7 +378,7 @@ fn rewrite_redirected_links_in_html(
 }
 
 /// Generates a minimal, standards-compliant HTML redirect stub pointing to `target_href`.
-fn render_redirect_stub(target_href: &str) -> String {
+pub(crate) fn render_redirect_stub(target_href: &str) -> String {
     let html_href = escape_html_attr(target_href);
     let js_href = serde_json::to_string(target_href).unwrap_or_else(|_| "\"/\"".to_string());
 

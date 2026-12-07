@@ -47,7 +47,7 @@ pub enum EcfFormStatus {
 )]
 pub struct CliArgs {
     /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
-    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end", "zip", "zip_name"])]
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "convert_links", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end", "zip", "zip_name"])]
     pub url: Option<String>,
 
     /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
@@ -66,6 +66,11 @@ pub struct CliArgs {
     /// Disable generating HTML redirect stub files at old redirected paths (still rewrites internal links).
     #[arg(long, default_value_t = false)]
     pub no_redirect_stubs: bool,
+
+    /// Convert all local HTML and CSS links in `--output` offline to `--link-mode`
+    /// (default: `root-relative`, e.g. `../contatti/index.html` -> `/contatti/`).
+    #[arg(long, default_value_t = false)]
+    pub convert_links: bool,
 
     /// Extract HTML `<form>` elements in `--output`, recreate them via the ECF REST API,
     /// and replace them with the ECF embed snippet.
