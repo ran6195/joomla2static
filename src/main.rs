@@ -17,6 +17,7 @@ use joomla2static::forms_api::{
     ReplaceFormsConfig, print_replace_forms_summary, replace_forms_in_site,
 };
 use joomla2static::injector::{InjectConfig, inject_snippets_in_site, print_inject_summary};
+use joomla2static::packager::{ZipConfig, package_site_zip, print_zip_summary};
 use joomla2static::redirects::{fix_redirects_from_report, print_redirect_fix_summary};
 use joomla2static::reporter::{print_terminal_summary, render_html_from_json_file};
 
@@ -26,11 +27,13 @@ async fn main() -> anyhow::Result<ExitCode> {
     let has_inject = !args.inject_head.is_empty()
         || !args.inject_body_start.is_empty()
         || !args.inject_body_end.is_empty();
+    let run_zip = args.zip || args.zip_name.is_some();
     let offline_mode = args.serve
         || args.render_report.is_some()
         || (args.url.is_none()
             && (!args.extra_urls.is_empty()
                 || has_inject
+                || run_zip
                 || args.check
                 || args.fix_redirects
                 || args.replace_forms));
@@ -54,10 +57,11 @@ async fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    // Post-crawl maintenance mode (--add-url, --fix-redirects, --replace-forms, --inject-*, and/or --check without --url).
+    // Post-crawl maintenance mode (--add-url, --fix-redirects, --replace-forms, --inject-*, --check, and/or --zip without --url).
     if args.url.is_none()
         && (!args.extra_urls.is_empty()
             || has_inject
+            || run_zip
             || args.fix_redirects
             || args.replace_forms
             || args.check)
@@ -118,6 +122,12 @@ async fn main() -> anyhow::Result<ExitCode> {
             }
         }
 
+        if run_zip {
+            let zip_cfg = build_zip_config(&args);
+            let zip_summary = package_site_zip(&zip_cfg).await?;
+            print_zip_summary(&zip_summary);
+        }
+
         return Ok(if had_failure {
             ExitCode::FAILURE
         } else {
@@ -134,6 +144,11 @@ async fn main() -> anyhow::Result<ExitCode> {
     };
     let post_inject_cfg = if has_inject {
         Some(build_inject_config(&args))
+    } else {
+        None
+    };
+    let post_zip_cfg = if run_zip {
+        Some(build_zip_config(&args))
     } else {
         None
     };
@@ -161,16 +176,34 @@ async fn main() -> anyhow::Result<ExitCode> {
         print_inject_summary(&inject_summary);
     }
 
+    let mut had_check_failure = false;
     if run_post_check {
         let check_report =
             check_static_site(&config.output_dir, config.report_path.as_deref()).await?;
         print_check_report(&check_report);
         if !check_report.is_clean() {
-            return Ok(ExitCode::FAILURE);
+            had_check_failure = true;
         }
     }
 
+    if let Some(zip_cfg) = post_zip_cfg {
+        let zip_summary = package_site_zip(&zip_cfg).await?;
+        print_zip_summary(&zip_summary);
+    }
+
+    if had_check_failure {
+        return Ok(ExitCode::FAILURE);
+    }
+
     Ok(ExitCode::SUCCESS)
+}
+
+fn build_zip_config(args: &CliArgs) -> ZipConfig {
+    ZipConfig {
+        output_dir: args.output.clone(),
+        zip_name: args.zip_name.clone(),
+        report_path: args.report.clone(),
+    }
 }
 
 fn build_inject_config(args: &CliArgs) -> InjectConfig {

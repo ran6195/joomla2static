@@ -47,7 +47,7 @@ pub enum EcfFormStatus {
 )]
 pub struct CliArgs {
     /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
-    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end"])]
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end", "zip", "zip_name"])]
     pub url: Option<String>,
 
     /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
@@ -111,6 +111,15 @@ pub struct CliArgs {
     /// Inject an HTML/JS snippet file before `</body>` on every HTML page in `--output`. Can be repeated.
     #[arg(long = "inject-body-end", value_name = "FILE")]
     pub inject_body_end: Vec<PathBuf>,
+
+    /// Create a production-ready `.zip` archive inside `--output` (default: `<output>/<folder>.zip`),
+    /// excluding internal reports, `forms-map.json`, and OS metadata files.
+    #[arg(long, default_value_t = false)]
+    pub zip: bool,
+
+    /// Custom filename (inside `--output`) or path for the `.zip` archive (implies `--zip`).
+    #[arg(long = "zip-name", value_name = "FILE")]
+    pub zip_name: Option<PathBuf>,
 
     /// Start a local static preview web server for `--output` instead of crawling.
     #[arg(long, default_value_t = false)]
