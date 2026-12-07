@@ -10,6 +10,9 @@ use lol_html::{HtmlRewriter, Settings, element, text};
 use regex::Regex;
 use url::Url;
 
+use crate::cleaner::{
+    is_joomla_keepalive_script_src, is_joomla_runtime_junk_class, is_wblapi_runtime_url,
+};
 use crate::cli::LinkMode;
 use crate::error::{AppError, AppResult};
 use crate::parser::{
@@ -230,9 +233,22 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
                     }
                     Ok(())
                 }),
-                // 5. Rewrite <script src="..."> and inspect for dynamic Joomla endpoints.
-                element!("script[src]", move |el| {
+                // 5. Remove dead Joomla/4SEO runtime <script> tags (4SEO_cron, 4SEO_performance_probe,
+                //    _wblapi, keepalive*.js); otherwise rewrite <script src="..."> and inspect dynamic endpoints.
+                element!("script", move |el| {
+                    if let Some(cls) = el.get_attribute("class")
+                        && is_joomla_runtime_junk_class(&cls)
+                    {
+                        el.remove();
+                        return Ok(());
+                    }
                     if let Some(raw_src) = el.get_attribute("src") {
+                        if is_wblapi_runtime_url(&raw_src)
+                            || is_joomla_keepalive_script_src(&raw_src)
+                        {
+                            el.remove();
+                            return Ok(());
+                        }
                         record_dynamic_findings(
                             &mut analysis_script_src.borrow_mut(),
                             "script-src",
@@ -247,6 +263,15 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
                         ) {
                             let _ = el.set_attribute("src", &rewritten);
                         }
+                    }
+                    Ok(())
+                }),
+                // 5b. Remove dead 4SEO cron <noscript class="4SEO_cron"> blocks.
+                element!("noscript[class]", move |el| {
+                    if let Some(cls) = el.get_attribute("class")
+                        && is_joomla_runtime_junk_class(&cls)
+                    {
+                        el.remove();
                     }
                     Ok(())
                 }),
@@ -270,6 +295,14 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
                 element!("img, source, video, audio, embed, object", move |el| {
                     let cur_base = base_for_media.borrow().clone();
                     let tag = el.tag_name();
+
+                    if tag == "img"
+                        && let Some(raw_src) = el.get_attribute("src")
+                        && is_wblapi_runtime_url(&raw_src)
+                    {
+                        el.remove();
+                        return Ok(());
+                    }
 
                     let single_attrs: &[&str] = match tag.as_str() {
                         "img" | "source" | "audio" | "embed" => &["src"],

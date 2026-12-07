@@ -6,7 +6,7 @@ Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostr
 - **Crawling concorrente same-site** (`www.example.com == example.com`) con limite di concorrenza (`--concurrency`), `--delay-ms`, `--max-pages`, seeding opzionale da `sitemap.xml` / `sitemapindex` e aggiunta di pagine orfane (es. *thank-you page*) con `--add-url` sia durante il crawl sia a posteriori su cartelle già scaricate.
 - **SEF URL Joomla puliti**: `/servizi/consulenza` viene salvato come `servizi/consulenza/index.html`.
 - **Riscrittura HTML e CSS completa**: link interni (`--link-mode root-relative|relative`), immagini (`src`, `srcset`, `data-src`, `data-sources`/`data-attrs` YOOtheme/UIkit), stili inline, `<style>`, `@import` e `@font-face` (`cssparser`).
-- **Pulizia Joomla**: rimozione `<meta name="generator">`, tag `<base>` same-site e token CSRF nascosti nei `<form>`.
+- **Pulizia Joomla & plugin (4SEO)**: rimozione automatica durante il crawl (e offline con `--clean-joomla`) di `<meta name="generator">`, tag `<base>` same-site, token CSRF nascosti nei `<form>`, blocchi runtime **4SEO / Weeblr** (`4SEO_cron`, `4SEO_performance_probe`, pixel `/_wblapi`, preservando invece i meta tag SEO validi come `4SEO_ogp_tag`/`4SEO_auto_canonical`) e script di sessione `keepalive*.js`.
 - **Gestione automatica dei redirect HTML**: a fine crawl riscrive in-place tutti gli `<a href>` / `<area href>` puntando direttamente alla destinazione canonica (gestendo sottodirectory, catene `A → B → C` e `#fragment`) e crea stub HTML di redirect ai vecchi URL (`<link rel="canonical">`, `<meta http-equiv="refresh">` e fallback JS). Gli stub possono essere disattivati con `--no-redirect-stubs`.
 - **Verifica locale offline (`--check`)**: scansiona tutti i file HTML e CSS nella cartella di output verificando che ogni link interno e asset (`href`, `src`, `srcset`, `data-src`, `data-sources`, CSS `url(...)` / `@import`) esista su disco; segnala eventuali 404 locali, distingue i redirect risolvibili con `--fix-redirects` dai 404 già presenti sul sito sorgente ed esce con exit code `1` se rileva link rotti.
 - **Riparazione redirect offline (`--fix-redirects`)**: applica la riscrittura dei link e la generazione degli stub su cartelle già scaricate leggendo i redirect interni da `migration-report.json` (rileva automaticamente `link_mode` dal report ed è combinabile con `--check`).
@@ -49,6 +49,9 @@ cargo build --release
 # Converte offline tutti i link di una cartella già scaricata da relativi a root-relative (/...) e verifica
 ./target/release/joomla2static --convert-links --check --output ./dist
 
+# Rimuove offline i residui runtime Joomla / 4SEO (4SEO_cron, 4SEO_performance_probe, keepalive) e rigenera lo ZIP
+./target/release/joomla2static --clean-joomla --zip --output ./dist
+
 # Aggiunge una pagina orfana (es. thank-you page) a una cartella già scaricata senza rifare il crawl
 ./target/release/joomla2static --add-url /grazie.html --output ./dist
 
@@ -89,4 +92,4 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 Apri [docs/guida-utente.html](docs/guida-utente.html) direttamente nel browser (funziona completamente offline) per consultare la guida completa e usare il **generatore interattivo di riga di comando**.
 
 ## Build multi-piattaforma (GitHub Actions)
-Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.8 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.
+Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.1.9 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.

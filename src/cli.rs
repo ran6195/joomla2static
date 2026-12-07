@@ -18,6 +18,7 @@ pub const DEFAULT_JOOMLA_EXCLUDES: &[&str] = &[
     r"(?i)(?:[?&])print=1(?:&|$)",
     r"(?i)(?:[?&])type=(?:rss|atom)(?:&|$)",
     r"(?i)^/index\.php/component(?:/|$)",
+    r"(?i)(?:^|/)(?:index\.php/)?_wblapi(?:[/?]|$)",
 ];
 
 /// How rewritten internal links and asset paths should be formatted in output HTML/CSS.
@@ -47,7 +48,7 @@ pub enum EcfFormStatus {
 )]
 pub struct CliArgs {
     /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
-    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "convert_links", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end", "zip", "zip_name"])]
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "convert_links", "clean_joomla", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end", "zip", "zip_name"])]
     pub url: Option<String>,
 
     /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
@@ -71,6 +72,11 @@ pub struct CliArgs {
     /// (default: `root-relative`, e.g. `../contatti/index.html` -> `/contatti/`).
     #[arg(long, default_value_t = false)]
     pub convert_links: bool,
+
+    /// Strip dead Joomla / 4SEO runtime artifacts (`4SEO_cron`, `4SEO_performance_probe`,
+    /// `_wblapi` pixels, `keepalive*.js`, generator meta, CSRF inputs) offline in `--output`.
+    #[arg(long, default_value_t = false)]
+    pub clean_joomla: bool,
 
     /// Extract HTML `<form>` elements in `--output`, recreate them via the ECF REST API,
     /// and replace them with the ECF embed snippet.

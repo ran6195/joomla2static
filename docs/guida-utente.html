@@ -611,7 +611,7 @@ footer {
   <header class="hero">
     <div class="hero-top">
       <div>
-        <h1>joomla2static <span class="badge">v0.1.8</span> <span class="badge badge-ok">Guida Utente</span></h1>
+        <h1>joomla2static <span class="badge">v0.1.9</span> <span class="badge badge-ok">Guida Utente</span></h1>
         <p>Converti un sito Joomla in un sito statico puro (HTML, CSS, JS, immagini e font), pronto per qualsiasi hosting statico senza PHP né database. Usa il generatore qui sotto per costruire subito il comando esatto per le tue esigenze.</p>
       </div>
       <button type="button" class="icon-btn" id="themeToggle" title="Cambia tema chiaro/scuro">
@@ -776,7 +776,7 @@ footer {
 
               <div class="field">
                 <label for="userAgent">User-Agent personalizzato (<code>--user-agent</code>)</label>
-                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.8">
+                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.1.9">
                 <span class="hint">Lascia vuoto per il valore predefinito.</span>
               </div>
 
@@ -855,6 +855,13 @@ footer {
               <span>
                 <span class="check-title">Converti link offline in root-relative / relativi (<code>--convert-links</code>)</span>
                 <span class="check-desc">Riscrive tutti i link locali in HTML, CSS, <code>srcset</code>, YOOtheme e stub verso <code>root-relative</code> (<code>/pagina/</code>, default) o verso il <code>--link-mode</code> scelto sotto.</span>
+              </span>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="cfDoClean">
+              <span>
+                <span class="check-title">Pulisci residui runtime Joomla / 4SEO (<code>--clean-joomla</code>)</span>
+                <span class="check-desc">Rimuove <code>4SEO_cron</code>, <code>4SEO_performance_probe</code>, pixel <code>_wblapi</code>, <code>keepalive*.js</code>, generator e CSRF da cartelle già scaricate (preservando i meta tag SEO).</span>
               </span>
             </label>
             <label class="check-item">
@@ -1140,8 +1147,8 @@ footer {
       </article>
 
       <article class="feature-card">
-        <h3>Pulizia specifica per Joomla</h3>
-        <p>Rimuove <code>&lt;meta name="generator" content="Joomla!..."&gt;</code>, i tag <code>&lt;base href&gt;</code> same-site e i token CSRF nascosti nei form, segnalando nel report tutti i <code>&lt;form&gt;</code> e gli endpoint <code>com_ajax</code>/<code>com_contact</code> da sostituire.</p>
+        <h3>Pulizia specifica per Joomla &amp; 4SEO</h3>
+        <p>Rimuove automaticamente (e offline con <code>--clean-joomla</code>) <code>&lt;meta name="generator"&gt;</code>, tag <code>&lt;base href&gt;</code> same-site, token CSRF nascosti, script/pixel runtime di <strong>4SEO</strong> (<code>4SEO_cron</code>, <code>4SEO_performance_probe</code>, <code>_wblapi</code>) e <code>keepalive*.js</code>, preservando tutti i meta tag SEO validi.</p>
       </article>
 
       <article class="feature-card">
@@ -1190,7 +1197,7 @@ footer {
           </tr>
         </thead>
         <tbody>
-          <tr><td><code>-u, --url &lt;URL&gt;</code></td><td>—</td><td>URL di partenza del sito Joomla (obbligatorio tranne con <code>--serve</code>, <code>--check</code>, <code>--fix-redirects</code>, <code>--convert-links</code>, <code>--replace-forms</code>, <code>--add-url</code>, <code>--inject-*</code>, <code>--zip</code> o <code>--render-report</code>).</td></tr>
+          <tr><td><code>-u, --url &lt;URL&gt;</code></td><td>—</td><td>URL di partenza del sito Joomla (obbligatorio tranne con <code>--serve</code>, <code>--check</code>, <code>--fix-redirects</code>, <code>--convert-links</code>, <code>--clean-joomla</code>, <code>--replace-forms</code>, <code>--add-url</code>, <code>--inject-*</code>, <code>--zip</code> o <code>--render-report</code>).</td></tr>
           <tr><td><code>-o, --output &lt;DIR&gt;</code></td><td><code>./dist</code></td><td>Cartella locale dove salvare o verificare il sito statico.</td></tr>
           <tr><td><code>-s, --sitemap &lt;URL&gt;</code></td><td>—</td><td>URL di <code>sitemap.xml</code> o <code>sitemapindex</code> per includere pagine non linkate dalla home.</td></tr>
           <tr><td><code>--add-url &lt;URL&gt;</code></td><td>—</td><td>Aggiunge una o più pagine orfane (es. <code>/grazie.html</code>, ripetibile). Usabile durante il crawl oppure da solo su <code>--output</code> senza rifare il crawl.</td></tr>
@@ -1202,6 +1209,7 @@ footer {
           <tr><td><code>--check</code></td><td><code>false</code></td><td>Verifica offline tutti i link interni e gli asset in <code>--output</code> cercando eventuali 404. Usabile da solo o a fine crawl.</td></tr>
           <tr><td><code>--fix-redirects</code></td><td><code>false</code></td><td>Ripara offline i redirect interni in <code>--output</code> leggendo <code>migration-report.json</code> (riscrive link + crea stub).</td></tr>
           <tr><td><code>--convert-links</code></td><td><code>false</code></td><td>Converte offline tutti i link locali (HTML, CSS, <code>srcset</code>, YOOtheme e stub) in <code>--output</code> verso <code>--link-mode</code> (default: <code>root-relative</code>).</td></tr>
+          <tr><td><code>--clean-joomla</code></td><td><code>false</code></td><td>Rimuove offline i residui runtime Joomla / 4SEO (<code>4SEO_cron</code>, <code>4SEO_performance_probe</code>, pixel <code>_wblapi</code>, <code>keepalive*.js</code>, generator, CSRF) in <code>--output</code>.</td></tr>
           <tr><td><code>--no-redirect-stubs</code></td><td><code>false</code></td><td>Non crea i file HTML stub di redirect sui vecchi URL (esegue comunque la riscrittura dei link).</td></tr>
           <tr><td><code>--replace-forms</code></td><td><code>false</code></td><td>Estrae i <code>&lt;form&gt;</code> da <code>--output</code>, li ricrea via API ECF e li sostituisce con lo snippet embed.</td></tr>
           <tr><td><code>--forms-api-url &lt;URL&gt;</code></td><td><code>https://ecf.edysma.com</code></td><td>URL base dell'API REST ECF usata da <code>--replace-forms</code>.</td></tr>
@@ -1221,7 +1229,7 @@ footer {
           <tr><td><code>--render-report &lt;JSON&gt;</code></td><td>—</td><td>Rigenera <code>migration-report.html</code> partendo da un <code>migration-report.json</code> esistente.</td></tr>
           <tr><td><code>--max-pages &lt;N&gt;</code></td><td>—</td><td>Limita il numero massimo di pagine HTML scaricate (utile per prove rapide).</td></tr>
           <tr><td><code>--timeout &lt;SEC&gt;</code></td><td><code>30</code></td><td>Timeout per singola richiesta HTTP in secondi.</td></tr>
-          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.8</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
+          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.1.9</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
           <tr><td><code>--report &lt;PATH&gt;</code></td><td><code>&lt;output&gt;/migration-report.json</code></td><td>Percorso personalizzato per il file report JSON (e relativo HTML).</td></tr>
           <tr><td><code>--no-report</code></td><td><code>false</code></td><td>Disabilita la generazione dei file di report.</td></tr>
           <tr><td><code>--no-progress</code></td><td><code>false</code></td><td>Disabilita la barra di avanzamento interattiva su terminale.</td></tr>
@@ -1258,7 +1266,7 @@ footer {
   </section>
 
   <footer>
-    joomla2static v0.1.8 — Guida utente interattiva offline (nessuna dipendenza esterna).
+    joomla2static v0.1.9 — Guida utente interattiva offline (nessuna dipendenza esterna).
   </footer>
 </div>
 
@@ -1457,6 +1465,7 @@ footer {
     $("cfOutputDir").value = "./dist";
     $("cfExtraUrlsText").value = "";
     $("cfDoFix").checked = true;
+    $("cfDoClean").checked = false;
     $("cfDoConvert").checked = false;
     $("cfDoCheck").checked = true;
     $("cfDoZip").checked = false;
@@ -1650,6 +1659,7 @@ footer {
 
     } else if (activeMode === "checkfix") {
       const doFix = $("cfDoFix").checked;
+      const doClean = $("cfDoClean").checked;
       const doConvert = $("cfDoConvert").checked;
       const doCheck = $("cfDoCheck").checked;
       const doZip = $("cfDoZip").checked;
@@ -1660,8 +1670,8 @@ footer {
         .filter(Boolean);
       $("cfNoStubsWrap").classList.toggle("hidden", !doFix);
 
-      if (!doFix && !doConvert && !doCheck && !doZip && !cfZipName && cfExtras.length === 0) {
-        warnings.push("Seleziona almeno un'azione (aggiungi URL, ripara redirect, converti link, verifica o crea ZIP).");
+      if (!doFix && !doClean && !doConvert && !doCheck && !doZip && !cfZipName && cfExtras.length === 0) {
+        warnings.push("Seleziona almeno un'azione (aggiungi URL, ripara redirect, pulisci Joomla, converti link, verifica o crea ZIP).");
       }
       cfExtras.forEach((u) => groups.push({ flag: "--add-url", value: u }));
       if (cfExtras.length > 0) {
@@ -1675,6 +1685,10 @@ footer {
         } else {
           notes.push("Riscrive i link HTML dei redirect interni e crea file stub ai vecchi URL usando migration-report.json.");
         }
+      }
+      if (doClean) {
+        groups.push({ flag: "--clean-joomla" });
+        notes.push("Rimuove offline i residui runtime Joomla / 4SEO (4SEO_cron, 4SEO_performance_probe, _wblapi, keepalive*.js).");
       }
       if (doConvert) {
         groups.push({ flag: "--convert-links" });
