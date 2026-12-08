@@ -57,10 +57,33 @@ pub struct AstroExportSummary {
     pub url_format: AstroUrlFormat,
     pub static_pages_exported: usize,
     pub news_posts_extracted: usize,
+    pub menu_items_extracted: usize,
     pub redirect_stubs_copied: usize,
     pub asset_files_copied: usize,
     pub blog_route: String,
     pub git_initialized: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct MenuSubItem {
+    label: String,
+    url: String,
+    #[serde(rename = "newTab")]
+    new_tab: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct MenuItem {
+    label: String,
+    url: String,
+    #[serde(rename = "newTab")]
+    new_tab: bool,
+    children: Vec<MenuSubItem>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct MenuData {
+    items: Vec<MenuItem>,
 }
 
 #[derive(Debug, Serialize)]
@@ -84,6 +107,27 @@ struct ExtractedNewsCard {
     title: String,
     image: String,
     excerpt: String,
+}
+
+#[derive(Debug, Clone)]
+struct BlogThemeStyle {
+    header_section_class: String,
+    content_section_class: String,
+    card_class: String,
+    horizontal_articles: bool,
+    read_more_label: String,
+}
+
+impl Default for BlogThemeStyle {
+    fn default() -> Self {
+        Self {
+            header_section_class: "uk-section-default uk-section uk-section-small".to_string(),
+            content_section_class: "uk-section-default uk-section uk-section-xsmall".to_string(),
+            card_class: "uk-card uk-card-default".to_string(),
+            horizontal_articles: false,
+            read_more_label: "Leggi di più".to_string(),
+        }
+    }
 }
 
 /// Exports `cfg.output_dir` into a complete Astro 5 + Sveltia CMS project in `cfg.target_dir`.
@@ -163,6 +207,7 @@ pub fn export_astro_project_sync(cfg: &AstroExportConfig) -> anyhow::Result<Astr
         "public/admin",
         "src/components",
         "src/content/news",
+        "src/content/pagine",
         "src/data/pages",
         "src/layouts",
         "src/pages",
@@ -239,13 +284,46 @@ pub fn export_astro_project_sync(cfg: &AstroExportConfig) -> anyhow::Result<Astr
     let public_media_folder = format!("/{media_folder}");
 
     let shared_head = extract_shared_head_tags(&home_html);
-    let (header_html, footer_html, has_tm_page) = extract_header_and_footer(&home_html);
+    let (home_header_html, footer_html, has_tm_page) = extract_header_and_footer(&home_html);
 
-    // Write shared components & Layout.astro.
+    // If the homepage uses a transparent overlay header (YOOtheme `tm-header-overlay`), extract
+    // the solid inner-page header from an inner page so subpages & blog keep a solid navbar.
+    let inner_header_html = if home_header_html.contains("tm-header-overlay") {
+        find_non_overlay_inner_header(&canon_src, &real_html_pages, cfg.blog_index.as_deref())
+    } else {
+        None
+    };
+
+    let (header_html, distinct_home_header) = match inner_header_html {
+        Some(solid) if solid != home_header_html => (solid, Some(home_header_html.clone())),
+        _ => (home_header_html, None),
+    };
+
+    // Extract main navigation menu into src/data/menu.json and wire dynamic menu rendering
+    // into Header.astro (and HeaderHome.astro if distinct).
+    let menu_items = extract_menu_items(&header_html);
+    let menu_items_extracted = menu_items.len();
+    let menu_data = MenuData { items: menu_items };
     fs::write(
-        dst.join("src/components/Header.astro"),
-        format!("---\n// Header condiviso estratto automaticamente da index.html\n---\n{header_html}\n"),
+        dst.join("src/data/menu.json"),
+        serde_json::to_string_pretty(&menu_data)? + "\n",
     )?;
+
+    let rendered_header_astro = render_header_astro_component(
+        &header_html,
+        menu_items_extracted > 0,
+        "Header condiviso (menu gestito da src/data/menu.json)",
+    );
+    fs::write(dst.join("src/components/Header.astro"), rendered_header_astro)?;
+
+    if let Some(ref home_hdr) = distinct_home_header {
+        let rendered_home_hdr = render_header_astro_component(
+            home_hdr,
+            menu_items_extracted > 0,
+            "Header overlay della homepage (menu gestito da src/data/menu.json)",
+        );
+        fs::write(dst.join("src/components/HeaderHome.astro"), rendered_home_hdr)?;
+    }
     fs::write(
         dst.join("src/components/Footer.astro"),
         format!("---\n// Footer condiviso estratto automaticamente da index.html\n---\n{footer_html}\n"),
@@ -260,14 +338,24 @@ pub fn export_astro_project_sync(cfg: &AstroExportConfig) -> anyhow::Result<Astr
     )?;
     fs::write(
         dst.join("src/layouts/Layout.astro"),
-        render_layout_astro(&site_description, &shared_head, has_tm_page),
+        render_layout_astro(
+            &site_description,
+            &shared_head,
+            has_tm_page,
+            distinct_home_header.is_some(),
+        ),
     )?;
     fs::write(dst.join("src/content.config.ts"), render_content_config_ts())?;
+    fs::write(
+        dst.join("src/content/pagine/esempio-nuova-pagina.md"),
+        render_draft_page_sample_markdown(&logo_url),
+    )?;
 
     // Optional automatic blog extraction (--astro-blog).
     let mut extracted_news_paths: HashSet<PathBuf> = HashSet::new();
     let mut blog_index_rel: Option<PathBuf> = None;
     let mut blog_title = "News & Articoli".to_string();
+    let mut blog_style = BlogThemeStyle::default();
     let mut news_posts_extracted = 0usize;
 
     if let Some(ref raw_blog) = cfg.blog_index {
@@ -284,6 +372,7 @@ pub fn export_astro_project_sync(cfg: &AstroExportConfig) -> anyhow::Result<Astr
         if let Some(h1) = extract_h1(&blog_html).or_else(|| extract_title(&blog_html)) {
             blog_title = h1;
         }
+        blog_style = detect_blog_theme_style(&blog_html);
 
         let real_set: HashSet<PathBuf> = real_html_pages.iter().cloned().collect();
         let cards = extract_blog_cards(&blog_html, &resolved_blog, &real_set);
@@ -420,7 +509,10 @@ pub fn export_astro_project_sync(cfg: &AstroExportConfig) -> anyhow::Result<Astr
     };
 
     // Write Astro pages: index.astro, blog index, and [...slug].astro.
-    fs::write(dst.join("src/pages/index.astro"), render_index_astro())?;
+    fs::write(
+        dst.join("src/pages/index.astro"),
+        render_index_astro(distinct_home_header.is_some()),
+    )?;
 
     let blog_page_path = dst.join(&blog_astro_file);
     if let Some(parent) = blog_page_path.parent() {
@@ -428,12 +520,12 @@ pub fn export_astro_project_sync(cfg: &AstroExportConfig) -> anyhow::Result<Astr
     }
     fs::write(
         &blog_page_path,
-        render_blog_index_astro(&blog_title, &site_title, url_format, is_uikit),
+        render_blog_index_astro(&blog_title, &site_title, url_format, is_uikit, &blog_style),
     )?;
 
     fs::write(
         dst.join("src/pages/[...slug].astro"),
-        render_catchall_slug_astro(&blog_route, url_format, is_uikit),
+        render_catchall_slug_astro(&blog_route, url_format, is_uikit, &blog_style),
     )?;
 
     // Write Astro & Sveltia CMS config files.
@@ -484,6 +576,7 @@ pub fn export_astro_project_sync(cfg: &AstroExportConfig) -> anyhow::Result<Astr
         url_format,
         static_pages_exported,
         news_posts_extracted,
+        menu_items_extracted,
         redirect_stubs_copied,
         asset_files_copied,
         blog_route,
@@ -502,7 +595,8 @@ pub fn print_astro_export_summary(summary: &AstroExportSummary) {
     println!("Cartella progetto:   {}", summary.target_dir.display());
     println!("URL sito:            {}", summary.site_url);
     println!("Formato URL:         {format_label}");
-    println!("Pagine statiche:     {}", summary.static_pages_exported);
+    println!("Voci menu estratte:  {} (src/data/menu.json)", summary.menu_items_extracted);
+    println!("Pagine del sito:     {} (editabili in /admin/)", summary.static_pages_exported);
     println!(
         "Articoli blog (.md): {} (indice: {})",
         summary.news_posts_extracted, summary.blog_route
@@ -634,6 +728,63 @@ fn resolve_blog_index_file(canon_src: &Path, raw: &str) -> anyhow::Result<PathBu
     bail!("no matching HTML file found for '{raw}'")
 }
 
+fn detect_blog_theme_style(blog_html: &str) -> BlogThemeStyle {
+    let mut style = BlogThemeStyle::default();
+    let (body_html, _) = extract_main_body_html(blog_html, true);
+
+    let section_re = Regex::new(r#"(?i)<div\s+class="([^"]*uk-section[^"]*)""#).unwrap();
+    let sections: Vec<(usize, String)> = section_re
+        .captures_iter(&body_html)
+        .filter_map(|c| Some((c.get(0)?.start(), c[1].to_string())))
+        .collect();
+
+    // Header section: the section containing <h1> (or the very first uk-section).
+    if let Some(h1_pos) = body_html.to_ascii_lowercase().find("<h1") {
+        if let Some((_, cls)) = sections.iter().rev().find(|(pos, _)| *pos < h1_pos) {
+            style.header_section_class = cls.clone();
+        }
+    } else if let Some((_, cls)) = sections.first() {
+        style.header_section_class = cls.clone();
+    }
+
+    // Content section: the section containing <article or uk-card.
+    let content_pos = body_html
+        .to_ascii_lowercase()
+        .find("<article")
+        .or_else(|| body_html.find("uk-card"));
+    if let Some(cpos) = content_pos {
+        if let Some((_, cls)) = sections.iter().rev().find(|(pos, _)| *pos < cpos) {
+            style.content_section_class = cls.clone();
+        }
+    } else if let Some((_, cls)) = sections.get(1) {
+        style.content_section_class = cls.clone();
+    }
+
+    // Horizontal <article> layout (e.g. Zeta Effe: image left uk-width-2-5@l + text right).
+    if body_html.to_ascii_lowercase().contains("<article")
+        && (body_html.contains("uk-width-2-5") || body_html.contains("uk-flex-middle"))
+    {
+        style.horizontal_articles = true;
+    }
+
+    // Detect uk-card variant when uk-card grid is used.
+    if let Some(card_cls) = Regex::new(r#"(?i)class="[^"]*\b(uk-card\s+uk-card-(?:default|primary|secondary))\b"#)
+        .unwrap()
+        .captures(&body_html)
+        .map(|c| c[1].to_string())
+    {
+        style.card_class = card_cls;
+    }
+
+    if body_html.contains("Scopri di più") {
+        style.read_more_label = "Scopri di più".to_string();
+    } else if body_html.contains("Leggi di più") {
+        style.read_more_label = "Leggi di più".to_string();
+    }
+
+    style
+}
+
 fn extract_blog_cards(
     blog_html: &str,
     blog_rel: &Path,
@@ -645,67 +796,111 @@ fn extract_blog_cards(
     // Limit scan to the main body (skip header/nav/footer links).
     let (body_html, _) = extract_main_body_html(blog_html, true);
 
-    // Strategy 1: YOOtheme Pro card grid (`uk-card`).
-    let card_split: Vec<&str> = body_html.split("uk-card").collect();
-    if card_split.len() > 2 {
-        let href_re = Regex::new(r#"(?i)<h[2-5][^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#).unwrap();
-        let any_a_re = Regex::new(r#"(?i)<a[^>]*href="([^"]+)"[^>]*>"#).unwrap();
-        let img_re = Regex::new(r#"(?i)<img[^>]*src="([^"]+)"[^>]*>"#).unwrap();
-        let p_re = Regex::new(r#"(?i)<p[^>]*>([\s\S]*?)</p>"#).unwrap();
+    let any_a_re = Regex::new(r#"(?i)<a\b[^>]*href="([^"]+)"[^>]*>"#).unwrap();
+    let heading_re = Regex::new(r#"(?is)<h[1-5]\b[^>]*>([\s\S]*?)</h[1-5]>"#).unwrap();
+    let p_re = Regex::new(r#"(?is)<p\b[^>]*>([\s\S]*?)</p>"#).unwrap();
 
-        for chunk in card_split.iter().skip(1) {
-            let block = &chunk[..chunk.len().min(3500)];
-            let (raw_href, raw_title) = if let Some(caps) = href_re.captures(block) {
-                (
-                    caps[1].to_string(),
-                    strip_tags(&caps[2]).trim().to_string(),
-                )
-            } else if let Some(caps) = any_a_re.captures(block) {
-                (caps[1].to_string(), String::new())
-            } else {
-                continue;
-            };
+    // Strategy 1: Semantic <article> cards (e.g. YOOtheme Pro `<article class="el-item ..."><a href="...">...`).
+    let article_re = Regex::new(r#"(?is)<article\b[^>]*>([\s\S]*?)</article>"#).unwrap();
+    for caps in article_re.captures_iter(&body_html) {
+        let block = &caps[1];
+        let Some(raw_href) = any_a_re.captures(block).map(|c| c[1].to_string()) else {
+            continue;
+        };
+        let Some(target_rel) = resolve_internal_page_link(&raw_href, blog_rel, real_pages) else {
+            continue;
+        };
+        if target_rel == *blog_rel || target_rel == Path::new("index.html") {
+            continue;
+        }
+        let slug = rel_path_to_astro_slug(&target_rel, AstroUrlFormat::File);
+        if is_non_article_slug(&slug) || !seen.insert(target_rel.clone()) {
+            continue;
+        }
 
-            let Some(target_rel) = resolve_internal_page_link(&raw_href, blog_rel, real_pages)
-            else {
-                continue;
-            };
-            if target_rel == *blog_rel || target_rel == Path::new("index.html") {
-                continue;
+        let title = heading_re
+            .captures(block)
+            .map(|c| collapse_ws(&decode_html_entities(&strip_tags(&c[1]))))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| slug.replace(['-', '_'], " "));
+        let image = extract_first_image_src(block).unwrap_or_default();
+        let excerpt = p_re
+            .captures(block)
+            .map(|c| collapse_ws(&decode_html_entities(&strip_tags(&c[1]))))
+            .unwrap_or_default();
+
+        cards.push(ExtractedNewsCard {
+            rel_html_path: target_rel,
+            slug,
+            title,
+            image,
+            excerpt,
+        });
+    }
+
+    // Strategy 2: YOOtheme Pro `uk-card` grid (e.g. Arredo Bagno Mira).
+    if cards.is_empty() {
+        let card_split: Vec<&str> = body_html.split("uk-card").collect();
+        if card_split.len() > 2 {
+            let href_in_h_re =
+                Regex::new(r#"(?is)<h[2-5]\b[^>]*>[\s\S]*?<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#)
+                    .unwrap();
+
+            for chunk in card_split.iter().skip(1) {
+                let block = &chunk[..chunk.len().min(3500)];
+                let (raw_href, raw_title) = if let Some(caps) = href_in_h_re.captures(block) {
+                    (
+                        caps[1].to_string(),
+                        collapse_ws(&decode_html_entities(&strip_tags(&caps[2]))),
+                    )
+                } else if let Some(caps) = any_a_re.captures(block) {
+                    let h_title = heading_re
+                        .captures(block)
+                        .map(|c| collapse_ws(&decode_html_entities(&strip_tags(&c[1]))))
+                        .unwrap_or_default();
+                    (caps[1].to_string(), h_title)
+                } else {
+                    continue;
+                };
+
+                let Some(target_rel) = resolve_internal_page_link(&raw_href, blog_rel, real_pages)
+                else {
+                    continue;
+                };
+                if target_rel == *blog_rel || target_rel == Path::new("index.html") {
+                    continue;
+                }
+                let slug = rel_path_to_astro_slug(&target_rel, AstroUrlFormat::File);
+                if is_non_article_slug(&slug) || !seen.insert(target_rel.clone()) {
+                    continue;
+                }
+
+                let image = extract_first_image_src(block).unwrap_or_default();
+                let excerpt = p_re
+                    .captures(block)
+                    .map(|c| collapse_ws(&decode_html_entities(&strip_tags(&c[1]))))
+                    .unwrap_or_default();
+                let title = if raw_title.is_empty() {
+                    slug.replace(['-', '_'], " ")
+                } else {
+                    raw_title
+                };
+
+                cards.push(ExtractedNewsCard {
+                    rel_html_path: target_rel,
+                    slug,
+                    title,
+                    image,
+                    excerpt,
+                });
             }
-            if !seen.insert(target_rel.clone()) {
-                continue;
-            }
-
-            let image = img_re
-                .captures(block)
-                .map(|c| decode_html_entities(&c[1]))
-                .unwrap_or_else(|| "/images/contenuti/watermark-mira.png".to_string());
-            let excerpt = p_re
-                .captures(block)
-                .map(|c| collapse_ws(&strip_tags(&c[1])))
-                .unwrap_or_default();
-            let slug = rel_path_to_astro_slug(&target_rel, AstroUrlFormat::File);
-            let title = if raw_title.is_empty() {
-                slug.replace(['-', '_'], " ")
-            } else {
-                collapse_ws(&raw_title)
-            };
-
-            cards.push(ExtractedNewsCard {
-                rel_html_path: target_rel,
-                slug,
-                title,
-                image,
-                excerpt,
-            });
         }
     }
 
-    // Strategy 2: Generic <article> or heading-link list fallback.
+    // Strategy 3: Generic heading-link list fallback.
     if cards.is_empty() {
         let heading_a_re =
-            Regex::new(r#"(?i)<h[2-4][^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#)
+            Regex::new(r#"(?is)<h[2-4]\b[^>]*>[\s\S]*?<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#)
                 .unwrap();
         for caps in heading_a_re.captures_iter(&body_html) {
             let raw_href = &caps[1];
@@ -716,11 +911,11 @@ fn extract_blog_cards(
             if target_rel == *blog_rel || target_rel == Path::new("index.html") {
                 continue;
             }
-            if !seen.insert(target_rel.clone()) {
+            let slug = rel_path_to_astro_slug(&target_rel, AstroUrlFormat::File);
+            if is_non_article_slug(&slug) || !seen.insert(target_rel.clone()) {
                 continue;
             }
-            let title = collapse_ws(&strip_tags(&caps[2]));
-            let slug = rel_path_to_astro_slug(&target_rel, AstroUrlFormat::File);
+            let title = collapse_ws(&decode_html_entities(&strip_tags(&caps[2])));
             cards.push(ExtractedNewsCard {
                 rel_html_path: target_rel,
                 slug,
@@ -732,6 +927,44 @@ fn extract_blog_cards(
     }
 
     cards
+}
+
+fn extract_first_image_src(block: &str) -> Option<String> {
+    let src_re = Regex::new(r#"(?i)<img[^>]*\bsrc="([^"]+)"[^>]*>"#).unwrap();
+    if let Some(caps) = src_re.captures(block) {
+        let val = decode_html_entities(&caps[1]).trim().to_string();
+        if !val.is_empty() && !val.starts_with("data:") {
+            return Some(val);
+        }
+    }
+    let data_src_re = Regex::new(r#"(?i)\bdata-src="([^"]+)""#).unwrap();
+    if let Some(caps) = data_src_re.captures(block) {
+        let val = decode_html_entities(&caps[1]).trim().to_string();
+        if !val.is_empty() && !val.starts_with("data:") {
+            return Some(val);
+        }
+    }
+    None
+}
+
+fn is_non_article_slug(slug: &str) -> bool {
+    let last = slug.rsplit('/').next().unwrap_or(slug).to_ascii_lowercase();
+    matches!(
+        last.as_str(),
+        "contatti"
+            | "contattaci"
+            | "preventivo"
+            | "richiedi-preventivo"
+            | "dove-siamo"
+            | "chi-siamo"
+            | "privacy"
+            | "privacy-policy"
+            | "cookie"
+            | "cookies"
+            | "informativa-cookies"
+            | "note-legali"
+            | "condizioni-d-uso"
+    )
 }
 
 fn resolve_internal_page_link(
@@ -851,41 +1084,109 @@ fn extract_page_extra_head(html: &str, shared_urls: &HashSet<String>) -> String 
     extras.join("\n")
 }
 
+fn find_non_overlay_inner_header(
+    canon_src: &Path,
+    real_html_pages: &[PathBuf],
+    blog_index: Option<&str>,
+) -> Option<String> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(raw_blog) = blog_index
+        && let Ok(rel) = resolve_blog_index_file(canon_src, raw_blog)
+    {
+        candidates.push(rel);
+    }
+    for rel in real_html_pages {
+        if rel != Path::new("index.html") && !candidates.contains(rel) {
+            candidates.push(rel.clone());
+        }
+        if candidates.len() >= 8 {
+            break;
+        }
+    }
+
+    for rel in candidates {
+        let Ok(bytes) = fs::read(canon_src.join(&rel)) else {
+            continue;
+        };
+        let Ok((cleaned, _)) = clean_joomla_html(&bytes, &rel.display().to_string()) else {
+            continue;
+        };
+        let html = String::from_utf8_lossy(&cleaned);
+        let (hdr, _, _) = extract_header_and_footer(&html);
+        if !hdr.is_empty() && !hdr.contains("tm-header-overlay") {
+            return Some(hdr);
+        }
+    }
+
+    None
+}
+
+/// Finds the end offset (right after `</header>`) of the site-level header(s) at the top of
+/// `body_inner`, avoiding inner `<article><header>` elements inside page content.
+fn find_site_header_end(body_inner: &str) -> Option<usize> {
+    // Stop scanning before the main page content starts (first uk-section / <main / <article).
+    let lower = body_inner.to_ascii_lowercase();
+    let content_boundary = [
+        lower.find("<main"),
+        lower.find("<article"),
+        lower.find("class=\"uk-section"),
+        lower.find("class='uk-section"),
+        lower.find("<!-- builder #page"),
+        lower.find("<!-- builder #template"),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    .unwrap_or(body_inner.len());
+
+    let head_slice = &lower[..content_boundary];
+    head_slice
+        .rfind("</header>")
+        .map(|pos| pos + "</header>".len())
+        .or_else(|| lower.find("</header>").map(|pos| pos + "</header>".len()))
+}
+
+/// Finds the start offset of the site-level footer, keeping an opening `<footer>` tag directly
+/// before `<!-- Builder #footer -->` so tags remain balanced.
+fn find_site_footer_start(body_inner: &str, search_from: usize) -> Option<usize> {
+    let slice = &body_inner[search_from..];
+    if let Some(builder_rel) = slice.find("<!-- Builder #footer -->") {
+        let builder_abs = search_from + builder_rel;
+        let prefix = body_inner[search_from..builder_abs].trim_end();
+        let footer_open_re = Regex::new(r#"(?i)<footer\b[^>]*>$"#).unwrap();
+        if let Some(m) = footer_open_re.find(prefix) {
+            return Some(search_from + m.start());
+        }
+        return Some(builder_abs);
+    }
+
+    let lower = slice.to_ascii_lowercase();
+    lower.rfind("<footer").map(|rel| search_from + rel)
+}
+
 fn extract_header_and_footer(home_html: &str) -> (String, String, bool) {
     let Some(body_inner) = extract_tag_inner(home_html, "body") else {
         return (String::new(), String::new(), false);
     };
 
-    let has_tm_page = body_inner.contains("class=\"tm-page\"") || body_inner.contains("class='tm-page'");
+    let has_tm_page =
+        body_inner.contains("class=\"tm-page\"") || body_inner.contains("class='tm-page'");
 
-    // Header: from first <header (or <div class="tm-header) through last </header>.
-    let header_html = if let Some(h_end_rel) = body_inner.rfind("</header>") {
-        let h_end = h_end_rel + "</header>".len();
-        let h_start = body_inner[..h_end]
-            .find("<header")
-            .unwrap_or(0);
+    // Header: from first <header through the end of the top site-level </header>.
+    let header_html = if let Some(h_end) = find_site_header_end(&body_inner) {
+        let h_start = body_inner[..h_end].find("<header").unwrap_or(0);
         body_inner[h_start..h_end].trim().to_string()
     } else {
         String::new()
     };
 
-    // Footer: prefer YOOtheme `<!-- Builder #footer -->`, fallback to last `<footer`.
-    let footer_html = if let Some(f_start) = body_inner.find("<!-- Builder #footer -->") {
-        let tail = &body_inner[f_start..];
-        // Strip the outer closing `</div>` of `.tm-page` if present right before </body>.
-        let trimmed = tail.trim_end();
-        if has_tm_page && let Some(without_tm_close) = trimmed.strip_suffix("</div>") {
+    let search_from = find_site_header_end(&body_inner).unwrap_or(0);
+    let footer_html = if let Some(f_start) = find_site_footer_start(&body_inner, search_from) {
+        let tail = body_inner[f_start..].trim_end();
+        if has_tm_page && let Some(without_tm_close) = tail.strip_suffix("</div>") {
             without_tm_close.trim().to_string()
         } else {
-            trimmed.to_string()
-        }
-    } else if let Some(f_start) = body_inner.rfind("<footer") {
-        let tail = &body_inner[f_start..];
-        let trimmed = tail.trim_end();
-        if let Some(f_end) = trimmed.rfind("</footer>") {
-            trimmed[..f_end + "</footer>".len()].trim().to_string()
-        } else {
-            trimmed.to_string()
+            tail.to_string()
         }
     } else {
         String::new()
@@ -903,17 +1204,11 @@ fn extract_main_body_html(html: &str, expect_chrome: bool) -> (String, bool) {
         return (body_inner.trim().to_string(), false);
     }
 
-    let Some(h_end_rel) = body_inner.rfind("</header>") else {
+    let Some(start) = find_site_header_end(&body_inner) else {
         return (body_inner.trim().to_string(), false);
     };
-    let start = h_end_rel + "</header>".len();
 
-    let end = body_inner[start..]
-        .find("<!-- Builder #footer -->")
-        .map(|i| start + i)
-        .or_else(|| body_inner[start..].rfind("<footer").map(|i| start + i));
-
-    let Some(end) = end else {
+    let Some(end) = find_site_footer_start(&body_inner, start) else {
         return (body_inner.trim().to_string(), false);
     };
 
@@ -953,7 +1248,7 @@ fn html_to_markdown(html: &str) -> String {
     let mut s = html.to_string();
 
     // Unwrap YOOtheme "LEGGI TUTTO" toggles.
-    let leggi_re = Regex::new(r#"(?is)<p[^>]*>\s*<button[^>]*>LEGGI TUTTO</button>\s*</p>"#).unwrap();
+    let leggi_re = Regex::new(r#"(?is)<p\b[^>]*>\s*<button[^>]*>LEGGI TUTTO</button>\s*</p>"#).unwrap();
     s = leggi_re.replace_all(&s, "\n").into_owned();
     let div_open_re = Regex::new(r#"(?i)<div[^>]*>"#).unwrap();
     s = div_open_re.replace_all(&s, "\n").into_owned();
@@ -973,7 +1268,7 @@ fn html_to_markdown(html: &str) -> String {
         })
         .into_owned();
 
-    let a_re = Regex::new(r#"(?is)<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#).unwrap();
+    let a_re = Regex::new(r#"(?is)<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#).unwrap();
     s = a_re
         .replace_all(&s, |c: &regex::Captures<'_>| {
             let text = collapse_ws(&strip_tags(&c[2]));
@@ -1019,7 +1314,7 @@ fn html_to_markdown(html: &str) -> String {
     let br_re = Regex::new(r#"(?i)<br\s*/?>"#).unwrap();
     s = br_re.replace_all(&s, "  \n").into_owned();
 
-    let p_re = Regex::new(r#"(?is)<p[^>]*>([\s\S]*?)</p>"#).unwrap();
+    let p_re = Regex::new(r#"(?is)<p\b[^>]*>([\s\S]*?)</p>"#).unwrap();
     s = p_re
         .replace_all(&s, |c: &regex::Captures<'_>| format!("{}\n\n", c[1].trim()))
         .into_owned();
@@ -1246,6 +1541,319 @@ fn render_draft_sample_markdown(logo_url: &str) -> String {
     )
 }
 
+fn render_draft_page_sample_markdown(logo_url: &str) -> String {
+    format!(
+        "---\ntitle: \"Esempio nuova pagina (bozza)\"\nseoTitle: \"Esempio nuova pagina\"\ndescription: \"Bozza di esempio per creare nuove pagine in visuale da Sveltia CMS.\"\nimage: {}\npublished: false\n---\n\nQuesta è una pagina di esempio in bozza.\n\nQuando imposti **Pubblicato** su attivo e salvi, la pagina verrà pubblicata automaticamente e potrai collegarla nel **Menu di Navigazione**.\n",
+        yaml_quote(logo_url)
+    )
+}
+
+/// Finds the byte range `(open_end, close_start, close_end)` of the matching closing `</tag>`
+/// for an opening `<tag ...>` ending at `open_end`, handling nested `<tag>` elements accurately.
+fn find_balanced_tag_end(html: &str, open_end: usize, tag: &str) -> Option<(usize, usize)> {
+    let token_re = Regex::new(&format!(r#"(?i)<(/?){tag}(?:[\s>/]|$)"#)).ok()?;
+    let mut depth = 1usize;
+
+    for caps in token_re.captures_iter(&html[open_end..]) {
+        let m = caps.get(0)?;
+        let abs_start = open_end + m.start();
+        let is_close = !caps[1].is_empty();
+        if is_close {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                let close_gt = html[abs_start..].find('>')?;
+                return Some((abs_start, abs_start + close_gt + 1));
+            }
+        } else {
+            depth += 1;
+        }
+    }
+
+    None
+}
+
+/// Extracts all top-level balanced `<ul>` blocks matching `ul_open_re` as
+/// `(ul_open_start, ul_open_end, ul_close_start, ul_close_end)`.
+fn find_matching_ul_blocks(html: &str, ul_open_re: &Regex) -> Vec<(usize, usize, usize, usize)> {
+    let mut blocks = Vec::new();
+    let mut search_from = 0usize;
+
+    while search_from < html.len() {
+        let Some(m) = ul_open_re.find(&html[search_from..]) else {
+            break;
+        };
+        let open_start = search_from + m.start();
+        let open_end = search_from + m.end();
+        if let Some((close_start, close_end)) = find_balanced_tag_end(html, open_end, "ul") {
+            blocks.push((open_start, open_end, close_start, close_end));
+            search_from = close_end;
+        } else {
+            search_from = open_end;
+        }
+    }
+
+    blocks
+}
+
+/// Parses direct top-level `<li>...</li>` items inside a `<ul>` inner HTML fragment into [`MenuItem`]s.
+fn parse_menu_items_from_ul_inner(ul_inner: &str) -> Vec<MenuItem> {
+    let mut items = Vec::new();
+    let li_open_re = Regex::new(r#"(?i)<li\b[^>]*>"#).unwrap();
+    let a_re = Regex::new(r#"(?is)<a\b([^>]*)>([\s\S]*?)</a>"#).unwrap();
+    let href_re = Regex::new(r#"(?i)\bhref="([^"]*)""#).unwrap();
+    let sub_ul_re = Regex::new(r#"(?i)<ul\b[^>]*>"#).unwrap();
+
+    let mut pos = 0usize;
+    while pos < ul_inner.len() {
+        let Some(m) = li_open_re.find(&ul_inner[pos..]) else {
+            break;
+        };
+        let open_end = pos + m.end();
+        let Some((close_start, close_end)) = find_balanced_tag_end(ul_inner, open_end, "li") else {
+            break;
+        };
+        let li_inner = &ul_inner[open_end..close_start];
+        pos = close_end;
+
+        // Split top-level anchor from any nested submenu (<ul or <div class="uk-drop).
+        let sub_start = li_inner
+            .to_ascii_lowercase()
+            .find("<ul")
+            .into_iter()
+            .chain(li_inner.to_ascii_lowercase().find("uk-drop"))
+            .min()
+            .unwrap_or(li_inner.len());
+
+        let head_part = &li_inner[..sub_start];
+        let Some(a_caps) = a_re.captures(head_part) else {
+            continue;
+        };
+        let attrs = &a_caps[1];
+        let label = collapse_ws(&decode_html_entities(&strip_tags(&a_caps[2])));
+        if label.is_empty() {
+            continue;
+        }
+        let url = href_re
+            .captures(attrs)
+            .map(|c| decode_html_entities(&c[1]).trim().to_string())
+            .filter(|u| !u.is_empty())
+            .unwrap_or_else(|| "#".to_string());
+        let new_tab = attrs.to_ascii_lowercase().contains("_blank");
+
+        let mut children = Vec::new();
+        let mut seen_children: HashSet<(String, String)> = HashSet::new();
+        if sub_start < li_inner.len() {
+            let sub_part = &li_inner[sub_start..];
+            // Collect leaf submenu links across any nested <ul> columns (e.g. 2-col YOOtheme dropdowns).
+            for (_us, u_open_end, u_close_start, _ue) in find_matching_ul_blocks(sub_part, &sub_ul_re)
+            {
+                let sub_ul_inner = &sub_part[u_open_end..u_close_start];
+                for sub_a in a_re.captures_iter(sub_ul_inner) {
+                    let s_attrs = &sub_a[1];
+                    let s_label = collapse_ws(&decode_html_entities(&strip_tags(&sub_a[2])));
+                    if s_label.is_empty() {
+                        continue;
+                    }
+                    let s_url = href_re
+                        .captures(s_attrs)
+                        .map(|c| decode_html_entities(&c[1]).trim().to_string())
+                        .filter(|u| !u.is_empty())
+                        .unwrap_or_else(|| "#".to_string());
+                    let s_new_tab = s_attrs.to_ascii_lowercase().contains("_blank");
+                    if seen_children.insert((s_label.clone(), s_url.clone())) {
+                        children.push(MenuSubItem {
+                            label: s_label,
+                            url: s_url,
+                            new_tab: s_new_tab,
+                        });
+                    }
+                }
+            }
+        }
+
+        items.push(MenuItem {
+            label,
+            url,
+            new_tab,
+            children,
+        });
+    }
+
+    items
+}
+
+/// Extracts main navigation menu items from `<header>` HTML.
+/// Prefers YOOtheme's unified mobile `<ul class="uk-nav uk-nav-default...">` (which always holds
+/// all top-level items in order even when desktop splits left/right around a centered logo),
+/// falling back to desktop `<ul class="uk-navbar-nav...">` blocks or generic `<nav><ul>`.
+fn extract_menu_items(header_html: &str) -> Vec<MenuItem> {
+    let mobile_ul_re = Regex::new(r#"(?i)<ul\b[^>]*class="[^"]*uk-nav-default[^"]*"[^>]*>"#).unwrap();
+    let mobile_blocks = find_matching_ul_blocks(header_html, &mobile_ul_re);
+    if let Some(&(_, open_end, close_start, _)) = mobile_blocks.first() {
+        let parsed = parse_menu_items_from_ul_inner(&header_html[open_end..close_start]);
+        if !parsed.is_empty() {
+            return parsed;
+        }
+    }
+
+    let desktop_ul_re = Regex::new(r#"(?i)<ul\b[^>]*class="[^"]*uk-navbar-nav[^"]*"[^>]*>"#).unwrap();
+    let desktop_blocks = find_matching_ul_blocks(header_html, &desktop_ul_re);
+    if !desktop_blocks.is_empty() {
+        let mut combined = Vec::new();
+        for &(_, open_end, close_start, _) in &desktop_blocks {
+            combined.extend(parse_menu_items_from_ul_inner(
+                &header_html[open_end..close_start],
+            ));
+        }
+        if !combined.is_empty() {
+            return combined;
+        }
+    }
+
+    let generic_ul_re = Regex::new(r#"(?i)<ul\b[^>]*>"#).unwrap();
+    let generic_blocks = find_matching_ul_blocks(header_html, &generic_ul_re);
+    if let Some(&(_, open_end, close_start, _)) = generic_blocks.first() {
+        return parse_menu_items_from_ul_inner(&header_html[open_end..close_start]);
+    }
+
+    Vec::new()
+}
+
+/// Wraps `header_html` in a `.astro` component, replacing mobile `uk-nav-default` and desktop
+/// `uk-navbar-nav` list contents with dynamic Astro loops reading `src/data/menu.json`.
+fn render_header_astro_component(header_html: &str, enable_dynamic_menu: bool, comment: &str) -> String {
+    if !enable_dynamic_menu {
+        return format!("---\n// {comment}\n---\n{header_html}\n");
+    }
+
+    let mobile_ul_re = Regex::new(r#"(?i)<ul\b[^>]*class="[^"]*uk-nav-default[^"]*"[^>]*>"#).unwrap();
+    let desktop_ul_re = Regex::new(r#"(?i)<ul\b[^>]*class="[^"]*uk-navbar-nav[^"]*"[^>]*>"#).unwrap();
+
+    let mobile_blocks = find_matching_ul_blocks(header_html, &mobile_ul_re);
+    let desktop_blocks = find_matching_ul_blocks(header_html, &desktop_ul_re);
+
+    if mobile_blocks.is_empty() && desktop_blocks.is_empty() {
+        return format!("---\n// {comment}\n---\n{header_html}\n");
+    }
+
+    // Collect non-overlapping inner-content replacements `(start, end, replacement)`.
+    let mut replacements: Vec<(usize, usize, String)> = Vec::new();
+
+    if let Some(&(_, open_end, close_start, _)) = mobile_blocks.first() {
+        replacements.push((
+            open_end,
+            close_start,
+            render_mobile_menu_loop_jsx().to_string(),
+        ));
+    }
+
+    if desktop_blocks.len() == 1 {
+        let (_, open_end, close_start, _) = desktop_blocks[0];
+        replacements.push((
+            open_end,
+            close_start,
+            render_desktop_menu_loop_jsx("menuItems"),
+        ));
+    } else if desktop_blocks.len() >= 2 {
+        // Split-logo navbar (e.g. Zeta Effe): balance items across left and right nav lists.
+        let (_, l_open_end, l_close_start, _) = desktop_blocks[0];
+        let (_, r_open_end, r_close_start, _) = desktop_blocks[1];
+        replacements.push((
+            l_open_end,
+            l_close_start,
+            render_desktop_menu_loop_jsx("leftMenuItems"),
+        ));
+        replacements.push((
+            r_open_end,
+            r_close_start,
+            render_desktop_menu_loop_jsx("rightMenuItems"),
+        ));
+    }
+
+    // Apply replacements from back to front so earlier byte offsets stay valid.
+    replacements.sort_by_key(|a| std::cmp::Reverse(a.0));
+    let mut rewritten = header_html.to_string();
+    for (start, end, body) in replacements {
+        rewritten.replace_range(start..end, &body);
+    }
+
+    let split_decls = if desktop_blocks.len() >= 2 {
+        "const splitAt = Math.ceil(menuItems.length / 2);\nconst leftMenuItems = menuItems.slice(0, splitAt);\nconst rightMenuItems = menuItems.slice(splitAt);\n"
+    } else {
+        ""
+    };
+
+    format!(
+        "---\n// {comment}\nimport menuData from '../data/menu.json';\nconst menuItems = menuData.items || [];\n{split_decls}---\n{rewritten}\n"
+    )
+}
+
+fn render_mobile_menu_loop_jsx() -> &'static str {
+    r#"
+{menuItems.map((item: any) => (
+  <li class={item.children && item.children.length > 0 ? 'uk-parent' : ''}>
+    <a
+      href={item.url || '#'}
+      target={item.newTab ? '_blank' : undefined}
+      rel={item.newTab ? 'noopener noreferrer' : undefined}
+    >
+      {item.label}
+    </a>
+    {item.children && item.children.length > 0 && (
+      <ul class="uk-nav-sub">
+        {item.children.map((child: any) => (
+          <li>
+            <a
+              href={child.url || '#'}
+              target={child.newTab ? '_blank' : undefined}
+              rel={child.newTab ? 'noopener noreferrer' : undefined}
+            >
+              {child.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    )}
+  </li>
+))}
+"#
+}
+
+fn render_desktop_menu_loop_jsx(items_var: &str) -> String {
+    format!(
+        r#"
+{{{items_var}.map((item: any) => (
+  <li class={{item.children && item.children.length > 0 ? 'uk-parent' : ''}}>
+    <a
+      href={{item.url || '#'}}
+      target={{item.newTab ? '_blank' : undefined}}
+      rel={{item.newTab ? 'noopener noreferrer' : undefined}}
+    >
+      {{item.label}}
+    </a>
+    {{item.children && item.children.length > 0 && (
+      <div class="uk-drop uk-navbar-dropdown">
+        <ul class="uk-nav uk-navbar-dropdown-nav">
+          {{item.children.map((child: any) => (
+            <li>
+              <a
+                href={{child.url || '#'}}
+                target={{child.newTab ? '_blank' : undefined}}
+                rel={{child.newTab ? 'noopener noreferrer' : undefined}}
+              >
+                {{child.label}}
+              </a>
+            </li>
+          ))}}
+        </ul>
+      </div>
+    )}}
+  </li>
+))}}
+"#
+    )
+}
+
 fn render_default_avvisi_json() -> String {
     let mut map = BTreeMap::new();
     map.insert("active", serde_json::json!(false));
@@ -1261,7 +1869,7 @@ fn render_default_avvisi_json() -> String {
 
 fn render_notice_banner_astro(is_uikit: bool) -> String {
     let section_class = if is_uikit {
-        "uk-section-default uk-section uk-section-xsmall"
+        "uk-section uk-section-xsmall"
     } else {
         "j2s-notice-section"
     };
@@ -1345,18 +1953,33 @@ const linkUrl = (avviso.linkUrl || '').trim();
     )
 }
 
-fn render_layout_astro(default_desc: &str, shared_head: &str, has_tm_page: bool) -> String {
+fn render_layout_astro(
+    default_desc: &str,
+    shared_head: &str,
+    has_tm_page: bool,
+    has_home_header: bool,
+) -> String {
     let desc_lit = serde_json::to_string(default_desc).unwrap_or_else(|_| "\"\"".to_string());
     let wrapper_open = if has_tm_page {
         "    <div class=\"tm-page\">"
     } else {
         "    <div class=\"site-wrapper\">"
     };
+    let home_import = if has_home_header {
+        "import HeaderHome from '../components/HeaderHome.astro';\n"
+    } else {
+        ""
+    };
+    let header_render = if has_home_header {
+        "{useChrome && (useHomeHeader ? <HeaderHome /> : <Header />)}"
+    } else {
+        "{useChrome && <Header />}"
+    };
 
     format!(
         r#"---
 import Header from '../components/Header.astro';
-import Footer from '../components/Footer.astro';
+{home_import}import Footer from '../components/Footer.astro';
 import NoticeBanner from '../components/NoticeBanner.astro';
 
 export interface Props {{
@@ -1365,6 +1988,7 @@ export interface Props {{
   ogImage?: string;
   extraHead?: string;
   useChrome?: boolean;
+  useHomeHeader?: boolean;
 }}
 
 const {{
@@ -1373,6 +1997,7 @@ const {{
   ogImage = '',
   extraHead = '',
   useChrome = true,
+  useHomeHeader = false,
 }} = Astro.props;
 ---
 
@@ -1392,7 +2017,7 @@ const {{
   </head>
   <body>
 {wrapper_open}
-      {{useChrome && <Header />}}
+      {header_render}
       <NoticeBanner />
       <slot />
       {{useChrome && <Footer />}}
@@ -1420,25 +2045,43 @@ const news = defineCollection({
   }),
 });
 
-export const collections = { news };
+const pagine = defineCollection({
+  loader: glob({ pattern: '**/*.md', base: './src/content/pagine' }),
+  schema: z.object({
+    title: z.string(),
+    seoTitle: z.string().optional(),
+    description: z.string().optional(),
+    image: z.string().optional().default(''),
+    published: z.boolean().default(true),
+  }),
+});
+
+export const collections = { news, pagine };
 "#
 }
 
-fn render_index_astro() -> &'static str {
-    r#"---
+fn render_index_astro(use_home_header: bool) -> String {
+    let home_prop = if use_home_header {
+        "\n  useHomeHeader={true}"
+    } else {
+        ""
+    };
+    format!(
+        r#"---
 import Layout from '../layouts/Layout.astro';
 import homeData from '../data/pages/index.json';
 ---
 
 <Layout
-  title={homeData.title}
-  description={homeData.description}
-  extraHead={homeData.extraHead}
-  useChrome={homeData.useChrome}
+  title={{homeData.title}}
+  description={{homeData.description}}
+  extraHead={{homeData.extraHead}}
+  useChrome={{homeData.useChrome}}{home_prop}
 >
-  <Fragment set:html={homeData.bodyHtml} />
+  <Fragment set:html={{homeData.bodyHtml}} />
 </Layout>
 "#
+    )
 }
 
 fn render_blog_index_astro(
@@ -1446,16 +2089,21 @@ fn render_blog_index_astro(
     site_title: &str,
     url_format: AstroUrlFormat,
     is_uikit: bool,
+    style: &BlogThemeStyle,
 ) -> String {
     let title_lit = serde_json::to_string(&format!("{blog_title} | {site_title}"))
         .unwrap_or_else(|_| "\"News\"".to_string());
     let heading_lit = serde_json::to_string(blog_title).unwrap_or_else(|_| "\"News\"".to_string());
+    let read_more_lit =
+        serde_json::to_string(&style.read_more_label).unwrap_or_else(|_| "\"Leggi di più\"".to_string());
     let href_expr = match url_format {
         AstroUrlFormat::File => "`/${post.id}.html`",
         AstroUrlFormat::Directory => "`/${post.id}/`",
     };
 
-    if is_uikit {
+    if is_uikit && style.horizontal_articles {
+        let header_sec = &style.header_section_class;
+        let content_sec = &style.content_section_class;
         format!(
             r#"---
 import {{ getCollection }} from 'astro:content';
@@ -1466,7 +2114,87 @@ const allPosts = (await getCollection('news', ({{ data }}) => data.published !==
 ---
 
 <Layout title={title_lit}>
-  <div class="uk-section-default uk-section uk-section-small">
+  <div class="{header_sec}">
+    <div class="uk-container">
+      <nav aria-label="Breadcrumb" class="uk-margin-small-bottom">
+        <ul class="uk-breadcrumb uk-margin-remove-bottom">
+          <li><a href="/">Home</a></li>
+          <li><span aria-current="page">{{{heading_lit}}}</span></li>
+        </ul>
+      </nav>
+      <h1 class="uk-margin-small-top uk-margin-remove-bottom">{{{heading_lit}}}</h1>
+    </div>
+  </div>
+
+  <div class="{content_sec}">
+    <div class="uk-container">
+      {{allPosts.length === 0 ? (
+        <p class="uk-text-center">Nessun articolo pubblicato al momento.</p>
+      ) : (
+        <div
+          class="uk-grid uk-child-width-1-1 uk-child-width-1-2@m uk-grid-match"
+          uk-grid
+        >
+          {{allPosts.map((post) => {{
+            const href = {href_expr};
+            return (
+              <div>
+                <article class="el-item uk-flex uk-flex-column">
+                  <a class="uk-flex-1 uk-panel uk-link-toggle" href={{href}}>
+                    <div class="uk-flex-middle" uk-grid>
+                      {{post.data.image && (
+                        <div class="uk-width-2-5@l">
+                          <img
+                            class="el-image"
+                            src={{post.data.image}}
+                            alt={{post.data.title}}
+                            loading="lazy"
+                          />
+                        </div>
+                      )}}
+                      <div class="uk-width-expand">
+                        <div class="uk-padding-small uk-margin-remove-first-child">
+                          <h2 class="el-title uk-h4 uk-margin-small-top uk-margin-remove-bottom">
+                            {{post.data.title}}
+                          </h2>
+                          {{post.data.excerpt && (
+                            <div class="el-content uk-panel uk-margin-top">
+                              <p style="text-align: justify;">{{post.data.excerpt}}</p>
+                            </div>
+                          )}}
+                          <div class="uk-margin-top">
+                            <div class="el-link uk-button uk-button-primary">{{{read_more_lit}}}</div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </a>
+                </article>
+              </div>
+            );
+          }})}}
+        </div>
+      )}}
+    </div>
+  </div>
+</Layout>
+"#
+        )
+    } else if is_uikit {
+        let header_sec = &style.header_section_class;
+        let content_sec = &style.content_section_class;
+        let card_cls = &style.card_class;
+        format!(
+            r#"---
+import {{ getCollection }} from 'astro:content';
+import Layout from '../layouts/Layout.astro';
+
+const allPosts = (await getCollection('news', ({{ data }}) => data.published !== false))
+  .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
+---
+
+<Layout title={title_lit}>
+  <div class="{header_sec}">
     <div class="uk-container">
       <nav aria-label="Breadcrumb" class="uk-margin-remove-bottom uk-text-center">
         <ul class="uk-breadcrumb uk-margin-remove-bottom uk-flex-center">
@@ -1479,7 +2207,7 @@ const allPosts = (await getCollection('news', ({{ data }}) => data.published !==
     </div>
   </div>
 
-  <div class="uk-section-default uk-section uk-section-xsmall">
+  <div class="{content_sec}">
     <div class="uk-container">
       {{allPosts.length === 0 ? (
         <p class="uk-text-center">Nessun articolo pubblicato al momento.</p>
@@ -1492,7 +2220,7 @@ const allPosts = (await getCollection('news', ({{ data }}) => data.published !==
             const href = {href_expr};
             return (
               <div>
-                <div class="el-item uk-card uk-card-primary">
+                <div class="el-item {card_cls}">
                   {{post.data.image && (
                     <div class="uk-card-media-top">
                       <a href={{href}}>
@@ -1516,7 +2244,7 @@ const allPosts = (await getCollection('news', ({{ data }}) => data.published !==
                     )}}
                     <div class="uk-margin-top">
                       <a href={{href}} class="el-link uk-button uk-button-primary uk-width-1-1">
-                        Scopri di più
+                        {{{read_more_lit}}}
                       </a>
                     </div>
                   </div>
@@ -1560,7 +2288,7 @@ const allPosts = (await getCollection('news', ({{ data }}) => data.published !==
               <div style="padding: 1rem; flex: 1; display: flex; flex-direction: column;">
                 <h2 style="font-size: 1.1rem; margin: 0 0 0.5rem;"><a href={{href}}>{{post.data.title}}</a></h2>
                 {{post.data.excerpt && <p style="flex: 1;">{{post.data.excerpt}}</p>}}
-                <a href={{href}} style="margin-top: 0.75rem; font-weight: 600;">Scopri di più →</a>
+                <a href={{href}} style="margin-top: 0.75rem; font-weight: 600;">{{{read_more_lit}}} →</a>
               </div>
             </article>
           );
@@ -1578,6 +2306,7 @@ fn render_catchall_slug_astro(
     blog_route: &str,
     url_format: AstroUrlFormat,
     is_uikit: bool,
+    style: &BlogThemeStyle,
 ) -> String {
     let blog_route_lit = serde_json::to_string(blog_route).unwrap_or_else(|_| "\"/news.html\"".to_string());
     let related_href_expr = match url_format {
@@ -1586,13 +2315,15 @@ fn render_catchall_slug_astro(
     };
 
     let article_markup = if is_uikit {
+        let content_sec = &style.content_section_class;
+        let header_sec = &style.header_section_class;
         format!(
             r#"  <Layout
     title={{post.data.seoTitle || post.data.title}}
     description={{post.data.description || post.data.excerpt}}
     ogImage={{post.data.image}}
   >
-    <div class="uk-section-default uk-section uk-section-small">
+    <div class="{content_sec}">
       <div class="uk-container">
         <nav aria-label="Breadcrumb" class="uk-margin-remove-bottom uk-text-center">
           <ul class="uk-breadcrumb uk-margin-remove-bottom uk-flex-center">
@@ -1615,7 +2346,7 @@ fn render_catchall_slug_astro(
     </div>
 
     {{related && related.length > 0 && (
-      <div class="uk-section-muted uk-section uk-section-small">
+      <div class="{header_sec}">
         <div class="uk-container">
           <h3 class="uk-text-center uk-margin-medium-bottom">Altri articoli dal Blog</h3>
           <div class="uk-grid uk-child-width-1-1 uk-child-width-1-3@m uk-grid-match" uk-grid>
@@ -1660,6 +2391,56 @@ fn render_catchall_slug_astro(
         )
     };
 
+    let visual_page_markup = if is_uikit {
+        let header_sec = &style.header_section_class;
+        let content_sec = &style.content_section_class;
+        format!(
+            r#"  <Layout
+    title={{visualPage.data.seoTitle || visualPage.data.title}}
+    description={{visualPage.data.description}}
+    ogImage={{visualPage.data.image}}
+  >
+    <div class="{header_sec}">
+      <div class="uk-container">
+        <nav aria-label="Breadcrumb" class="uk-margin-small-bottom uk-text-center">
+          <ul class="uk-breadcrumb uk-margin-remove-bottom uk-flex-center">
+            <li><a href="/">Home</a></li>
+            <li><span aria-current="page">{{visualPage.data.title}}</span></li>
+          </ul>
+        </nav>
+        <h1 class="uk-margin-small-top uk-margin-remove-bottom uk-text-center">{{visualPage.data.title}}</h1>
+      </div>
+    </div>
+    <div class="{content_sec}">
+      <div class="uk-container">
+        {{visualPage.data.image && (
+          <div class="uk-margin uk-text-center">
+            <img class="el-image" src={{visualPage.data.image}} alt={{visualPage.data.title}} loading="lazy" />
+          </div>
+        )}}
+        <div class="uk-panel uk-margin" style="text-align: justify;">
+          <VisualContent />
+        </div>
+      </div>
+    </div>
+  </Layout>"#
+        )
+    } else {
+        r#"  <Layout
+    title={visualPage.data.seoTitle || visualPage.data.title}
+    description={visualPage.data.description}
+    ogImage={visualPage.data.image}
+  >
+    <main style="max-width: 860px; margin: 2rem auto; padding: 0 1rem;">
+      <p><a href="/">Home</a> / {visualPage.data.title}</p>
+      <h1>{visualPage.data.title}</h1>
+      {visualPage.data.image && <img src={visualPage.data.image} alt={visualPage.data.title} style="max-width: 100%; height: auto; margin: 1rem 0;" />}
+      <div><VisualContent /></div>
+    </main>
+  </Layout>"#
+            .to_string()
+    };
+
     format!(
         r#"---
 import fs from 'node:fs';
@@ -1686,7 +2467,19 @@ export async function getStaticPaths() {{
     }}
   }}
 
-  // 2. Pagine fisse del catalogo & istituzionali
+  // 2. Nuove pagine testuali / visuali (gestite da Sveltia CMS in src/content/pagine/*.md)
+  const visualPages = await getCollection('pagine', ({{ data }}) => data.published !== false);
+  for (const visualPage of visualPages) {{
+    if (!seen.has(visualPage.id)) {{
+      seen.add(visualPage.id);
+      paths.push({{
+        params: {{ slug: visualPage.id }},
+        props: {{ kind: 'visual', visualPage }},
+      }});
+    }}
+  }}
+
+  // 3. Pagine del sito importate da Joomla (editabili in src/data/pages/*.json)
   const pagesDir = path.resolve('./src/data/pages');
   if (fs.existsSync(pagesDir)) {{
     const files = fs.readdirSync(pagesDir).filter((f) => f.endsWith('.json'));
@@ -1704,13 +2497,17 @@ export async function getStaticPaths() {{
   return paths;
 }}
 
-const {{ kind, post, related, page }} = Astro.props;
-const rendered = kind === 'news' ? await render(post) : null;
-const Content = rendered?.Content;
+const {{ kind, post, related, visualPage, page }} = Astro.props;
+const renderedNews = kind === 'news' ? await render(post) : null;
+const Content = renderedNews?.Content;
+const renderedVisual = kind === 'visual' ? await render(visualPage) : null;
+const VisualContent = renderedVisual?.Content;
 ---
 
 {{kind === 'news' && Content ? (
 {article_markup}
+) : kind === 'visual' && VisualContent ? (
+{visual_page_markup}
 ) : (
   <Layout
     title={{page.title}}
@@ -1836,10 +2633,11 @@ slug:
   sanitize_replacement: "-"
 
 collections:
+  # 1. AVVISI E CHIUSURE + MENU DI NAVIGAZIONE
   - name: impostazioni
-    label: Avvisi e Chiusure
-    label_singular: Avviso
-    icon: campaign
+    label: Avvisi e Menu
+    label_singular: Configurazione
+    icon: tune
     files:
       - name: avvisi
         label: Banner Avvisi e Chiusure
@@ -1887,6 +2685,49 @@ collections:
             widget: string
             required: false
 
+      - name: menu
+        label: Menu di Navigazione
+        file: src/data/menu.json
+        description: "Aggiungi, rinomina, collega o riordina con il drag-and-drop le voci del menu principale (aggiorna sia desktop sia mobile)."
+        fields:
+          - label: Voci del menu
+            name: items
+            widget: list
+            summary: "{{{{fields.label}}}} -> {{{{fields.url}}}}"
+            fields:
+              - label: Etichetta voce
+                name: label
+                widget: string
+                required: true
+              - label: Percorso URL (es. /contatti/ oppure https://...)
+                name: url
+                widget: string
+                default: "/"
+                required: true
+              - label: Apri in una nuova scheda
+                name: newTab
+                widget: boolean
+                default: false
+              - label: Sottomenu (opzionale)
+                name: children
+                widget: list
+                required: false
+                summary: "{{{{fields.label}}}} -> {{{{fields.url}}}}"
+                fields:
+                  - label: Etichetta sottovoce
+                    name: label
+                    widget: string
+                    required: true
+                  - label: Percorso URL
+                    name: url
+                    widget: string
+                    required: true
+                  - label: Apri in una nuova scheda
+                    name: newTab
+                    widget: boolean
+                    default: false
+
+  # 2. ARTICOLI BLOG / NEWS
   - name: news
     label: Articoli News / Blog
     label_singular: Articolo
@@ -1937,6 +2778,89 @@ collections:
         name: body
         widget: markdown
         required: true
+
+  # 3. NUOVE PAGINE / PAGINE TESTUALI (EDITOR VISUALE)
+  - name: pagine_visuali
+    label: Nuove Pagine (Visuale)
+    label_singular: Nuova Pagina
+    icon: note_add
+    folder: src/content/pagine
+    create: true
+    delete: true
+    slug: "{{{{slug}}}}"
+    summary: "{{{{title}}}}"
+    description: "Crea nuove pagine da zero con editor visuale (senza scrivere HTML). Una volta salvata, puoi aggiungerla al Menu di Navigazione."
+    fields:
+      - label: Titolo pagina
+        name: title
+        widget: string
+        required: true
+      - label: Pubblicata
+        name: published
+        widget: boolean
+        default: true
+      - label: Immagine principale (opzionale)
+        name: image
+        widget: image
+        required: false
+      - label: Titolo SEO (<title>, opzionale)
+        name: seoTitle
+        widget: string
+        required: false
+      - label: Meta Description SEO (opzionale)
+        name: description
+        widget: text
+        required: false
+      - label: Contenuto pagina
+        name: body
+        widget: markdown
+        required: true
+
+  # 4. PAGINE ESISTENTI IMPORTATE DA JOOMLA (SEO + HTML PRESERVATO)
+  - name: pagine_sito
+    label: Pagine del Sito (esistenti)
+    label_singular: Pagina del Sito
+    icon: web
+    folder: src/data/pages
+    extension: json
+    format: json
+    create: false
+    delete: false
+    identifier_field: title
+    summary: "{{{{title}}}} (/{{{{slug}}}})"
+    description: "Modifica titolo SEO, meta description e contenuto HTML delle pagine importate da Joomla (Home, Catalogo, Contatti) senza alterare griglie o slideshow YOOtheme."
+    fields:
+      - label: Titolo SEO (<title>)
+        name: title
+        widget: string
+        required: true
+      - label: Percorso URL (sola lettura)
+        name: slug
+        widget: string
+        required: false
+        readonly: true
+      - label: Meta Description SEO
+        name: description
+        widget: text
+        required: false
+      - label: Contenuto HTML pagina
+        name: bodyHtml
+        widget: code
+        default_language: html
+        output_code_only: true
+        required: true
+      - label: Extra Head (CSS/Script di pagina)
+        name: extraHead
+        widget: hidden
+        required: false
+      - label: Chiave file
+        name: route_key
+        widget: hidden
+        required: false
+      - label: Usa Header/Footer condivisi
+        name: useChrome
+        widget: hidden
+        required: false
 "##
     )
 }
@@ -1952,8 +2876,10 @@ fn render_project_readme(
         r#"# {site_title} — Progetto Astro + Sveltia CMS
 
 Generato automaticamente da `joomla2static --export-astro`:
-- **Pagine fisse esportate:** {static_pages}
-- **Articoli Blog / News estratti:** {news_posts} (indice su `{blog_route}`)
+- **Pagine del sito editabili (`/admin/`):** {static_pages} (`src/data/pages/*.json`)
+- **Articoli Blog / News estratti:** {news_posts} (indice su `{blog_route}`, `src/content/news/*.md`)
+- **Nuove Pagine visuali:** `src/content/pagine/*.md` (creabili da zero in `/admin/`)
+- **Menu di navigazione (desktop + mobile):** `src/data/menu.json` (editabile e riordinabile da `/admin/`)
 - **Banner avvisi a scadenza:** `src/data/avvisi.json`
 - **Pannello CMS in italiano:** `/admin/` (Sveltia CMS)
 
@@ -2008,5 +2934,42 @@ mod tests {
         assert!(md.contains("Testo **in grassetto**, con [link](/contatti.html)."));
         assert!(md.contains("Secondo *paragrafo*"));
         assert!(!md.contains("LEGGI TUTTO"));
+    }
+
+    #[test]
+    fn extracts_menu_items_with_submenus_and_rewrites_single_and_split_headers() {
+        let header = r#"<header class="tm-header-mobile">
+  <ul class="uk-nav uk-nav-default uk-nav-divider">
+    <li><a href="/">Home</a></li>
+    <li class="uk-parent"><a href="/servizi/">Servizi</a>
+      <ul class="uk-nav-sub">
+        <li><a href="/servizi/noleggio/">Noleggio</a></li>
+        <li><a href="/servizi/traslochi/">Traslochi</a></li>
+      </ul>
+    </li>
+    <li><a href="/news/">News</a></li>
+    <li><a href="/contatti/">Contatti</a></li>
+  </ul>
+</header>
+<header class="tm-header">
+  <ul class="uk-navbar-nav"><li><a href="/">Home</a></li><li><a href="/servizi/">Servizi</a></li></ul>
+  <a class="uk-logo" href="/">LOGO</a>
+  <ul class="uk-navbar-nav"><li><a href="/news/">News</a></li><li><a href="/contatti/">Contatti</a></li></ul>
+</header>"#;
+
+        let items = extract_menu_items(header);
+        assert_eq!(items.len(), 4);
+        assert_eq!(items[0].label, "Home");
+        assert_eq!(items[0].url, "/");
+        assert_eq!(items[1].label, "Servizi");
+        assert_eq!(items[1].children.len(), 2);
+        assert_eq!(items[1].children[0].label, "Noleggio");
+        assert_eq!(items[1].children[0].url, "/servizi/noleggio/");
+
+        let astro_hdr = render_header_astro_component(header, true, "test");
+        assert!(astro_hdr.contains("import menuData from '../data/menu.json';"));
+        assert!(astro_hdr.contains("leftMenuItems"));
+        assert!(astro_hdr.contains("rightMenuItems"));
+        assert!(astro_hdr.contains(r#"<a class="uk-logo" href="/">LOGO</a>"#));
     }
 }

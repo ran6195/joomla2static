@@ -129,6 +129,14 @@ async fn exports_html_site_with_blog_ecf_and_sveltia_cms() {
     assert!(sveltia_cfg.contains("locale: it"));
     assert!(sveltia_cfg.contains("site_url: https://www.mira.it"));
     assert!(sveltia_cfg.contains("media_folder: public/images/news"));
+    assert!(sveltia_cfg.contains("file: src/data/menu.json"));
+    assert!(sveltia_cfg.contains("folder: src/content/pagine"));
+    assert!(sveltia_cfg.contains("folder: src/data/pages"));
+
+    assert!(dst.join("src/data/menu.json").is_file());
+    assert!(dst.join("src/content/pagine/esempio-nuova-pagina.md").is_file());
+    let content_cfg = fs::read_to_string(dst.join("src/content.config.ts")).unwrap();
+    assert!(content_cfg.contains("pagine"));
 
     let astro_cfg = fs::read_to_string(dst.join("astro.config.mjs")).unwrap();
     assert!(astro_cfg.contains("format: 'file'"));
@@ -198,4 +206,152 @@ async fn exports_directory_sef_site_without_blog_option() {
 
     let astro_cfg = fs::read_to_string(dst.join("astro.config.mjs")).unwrap();
     assert!(astro_cfg.contains("format: 'directory'"));
+}
+
+#[tokio::test]
+async fn exports_overlay_homepage_and_horizontal_article_blog_preserving_section_palette() {
+    let tmp = TempDir::new().unwrap();
+    let src = tmp.path().join("zeta-site");
+    let dst = tmp.path().join("zeta-astro");
+
+    fs::create_dir_all(src.join("novita-elevatori-piattaforme-traslochi-milano")).unwrap();
+    fs::create_dir_all(src.join("noleggio-piattaforme-milano-sicurezza-e-affidabilita")).unwrap();
+    fs::create_dir_all(src.join("traslocare-a-milano-consigli-utili-per-evitare-lo-stress"))
+        .unwrap();
+    fs::create_dir_all(src.join("contatti")).unwrap();
+    fs::create_dir_all(src.join("images/contenuti/blog")).unwrap();
+
+    fs::write(
+        src.join("images/contenuti/blog/piattaforme.jpg"),
+        b"jpg1",
+    )
+    .unwrap();
+    fs::write(src.join("images/contenuti/blog/traslochi.jpg"), b"jpg2").unwrap();
+
+    // Homepage uses tm-header-overlay + <footer><!-- Builder #footer -->
+    fs::write(
+        src.join("index.html"),
+        r#"<!doctype html><html><head><title>Zeta Effe</title></head><body><div class="tm-page">
+<header class="tm-header-mobile uk-hidden@m tm-header-overlay"><nav>Mob</nav></header>
+<header class="tm-header uk-visible@m tm-header-overlay"><nav>HomeNav</nav></header>
+<div class="uk-section-primary uk-section"><p>Hero</p></div>
+<footer>
+<!-- Builder #footer --><div class="uk-section-primary"><p>Footer</p></div>
+</footer>
+</div></body></html>"#,
+    )
+    .unwrap();
+
+    // Inner blog page uses solid header (NO tm-header-overlay), uk-section-muted + uk-section-secondary,
+    // horizontal <article class="el-item"> cards, and a Contattaci CTA section below.
+    fs::write(
+        src.join("novita-elevatori-piattaforme-traslochi-milano/index.html"),
+        r#"<!doctype html><html><head><title>News</title></head><body><div class="tm-page">
+<header class="tm-header-mobile uk-hidden@m"><nav>MobSolid</nav></header>
+<header class="tm-header uk-visible@m"><nav>InnerSolid</nav></header>
+<div class="uk-section-muted uk-section"><div class="uk-container"><h1>Novità elevatori, piattaforme, traslochi Milano</h1></div></div>
+<div class="uk-section-secondary uk-section uk-padding-remove-top uk-section-medium-bottom"><div class="uk-container">
+<article class="el-item uk-flex uk-flex-column">
+  <a class="uk-flex-1 uk-panel uk-link-toggle" href="/noleggio-piattaforme-milano-sicurezza-e-affidabilita/">
+    <div class="uk-flex-middle" uk-grid>
+      <div class="uk-width-2-5@l"><picture><img class="el-image" src="/images/contenuti/blog/piattaforme.jpg"></picture></div>
+      <div class="uk-width-expand"><h2 class="el-title uk-h4">Noleggio piattaforme Milano: sicurezza e affidabilità</h2><div class="el-content"><p>Estratto piattaforme.</p></div><div class="el-link uk-button uk-button-primary">Leggi di più</div></div>
+    </div>
+  </a>
+</article>
+<article class="el-item uk-flex uk-flex-column">
+  <a class="uk-flex-1 uk-panel uk-link-toggle" href="/traslocare-a-milano-consigli-utili-per-evitare-lo-stress/">
+    <div class="uk-flex-middle" uk-grid>
+      <div class="uk-width-2-5@l"><picture><img class="el-image" src="/images/contenuti/blog/traslochi.jpg"></picture></div>
+      <div class="uk-width-expand"><h2 class="el-title uk-h4">Traslocare a Milano: consigli utili per evitare lo stress</h2><div class="el-content"><p>Estratto traslochi.</p></div><div class="el-link uk-button uk-button-primary">Leggi di più</div></div>
+    </div>
+  </a>
+</article>
+</div></div>
+<div class="uk-section-default uk-section"><a href="/contatti/"><h2>Contattaci</h2></a></div>
+<footer>
+<!-- Builder #footer --><div class="uk-section-primary"><p>Footer</p></div>
+</footer>
+</div></body></html>"#,
+    )
+    .unwrap();
+
+    fs::write(
+        src.join("noleggio-piattaforme-milano-sicurezza-e-affidabilita/index.html"),
+        r#"<!doctype html><html><head><title>Piattaforme</title></head><body><div class="tm-page">
+<header class="tm-header uk-visible@m"><nav>InnerSolid</nav></header>
+<div class="uk-section-secondary uk-section"><div class="uk-panel uk-margin"><p>Articolo piattaforme completo.</p></div></div>
+<footer><!-- Builder #footer --><div>Footer</div></footer>
+</div></body></html>"#,
+    )
+    .unwrap();
+
+    fs::write(
+        src.join("traslocare-a-milano-consigli-utili-per-evitare-lo-stress/index.html"),
+        r#"<!doctype html><html><head><title>Traslochi</title></head><body><div class="tm-page">
+<header class="tm-header uk-visible@m"><nav>InnerSolid</nav></header>
+<div class="uk-section-secondary uk-section"><div class="uk-panel uk-margin"><p>Articolo traslochi completo.</p></div></div>
+<footer><!-- Builder #footer --><div>Footer</div></footer>
+</div></body></html>"#,
+    )
+    .unwrap();
+
+    fs::write(
+        src.join("contatti/index.html"),
+        r#"<!doctype html><html><head><title>Contatti</title></head><body><div class="tm-page">
+<header class="tm-header uk-visible@m"><nav>InnerSolid</nav></header>
+<div class="uk-section-secondary uk-section"><p>Contatti page</p></div>
+<footer><!-- Builder #footer --><div>Footer</div></footer>
+</div></body></html>"#,
+    )
+    .unwrap();
+
+    let cfg = AstroExportConfig {
+        output_dir: src,
+        target_dir: dst.clone(),
+        blog_index: Some("/novita-elevatori-piattaforme-traslochi-milano/".to_string()),
+        report_path: None,
+    };
+
+    let summary = export_astro_project(&cfg).await.unwrap();
+    assert_eq!(summary.url_format, AstroUrlFormat::Directory);
+    assert_eq!(summary.news_posts_extracted, 2);
+    assert_eq!(summary.static_pages_exported, 2); // index + contatti
+
+    // Dual header: solid Header.astro for inner pages, overlay HeaderHome.astro for index.astro.
+    let inner_hdr = fs::read_to_string(dst.join("src/components/Header.astro")).unwrap();
+    assert!(inner_hdr.contains("InnerSolid"));
+    assert!(!inner_hdr.contains("tm-header-overlay"));
+
+    let home_hdr = fs::read_to_string(dst.join("src/components/HeaderHome.astro")).unwrap();
+    assert!(home_hdr.contains("tm-header-overlay"));
+
+    let index_astro = fs::read_to_string(dst.join("src/pages/index.astro")).unwrap();
+    assert!(index_astro.contains("useHomeHeader={true}"));
+
+    // Footer includes balanced <footer>...</footer>.
+    let footer_astro = fs::read_to_string(dst.join("src/components/Footer.astro")).unwrap();
+    assert!(footer_astro.contains("<footer>"));
+    assert!(footer_astro.contains("</footer>"));
+
+    // Extracted blog posts preserve images, titles, excerpts, and skip /contatti/.
+    assert!(!dst.join("src/content/news/contatti.md").exists());
+    let art1 = fs::read_to_string(
+        dst.join("src/content/news/noleggio-piattaforme-milano-sicurezza-e-affidabilita.md"),
+    )
+    .unwrap();
+    assert!(art1.contains("title: \"Noleggio piattaforme Milano: sicurezza e affidabilità\""));
+    assert!(art1.contains("image: \"/images/contenuti/blog/piattaforme.jpg\""));
+    assert!(art1.contains("excerpt: \"Estratto piattaforme.\""));
+
+    // Generated blog index preserves uk-section-muted, uk-section-secondary, horizontal <article>, and "Leggi di più".
+    let blog_astro = fs::read_to_string(
+        dst.join("src/pages/novita-elevatori-piattaforme-traslochi-milano.astro"),
+    )
+    .unwrap();
+    assert!(blog_astro.contains("uk-section-muted uk-section"));
+    assert!(blog_astro.contains("uk-section-secondary uk-section"));
+    assert!(blog_astro.contains("<article class=\"el-item uk-flex uk-flex-column\">"));
+    assert!(blog_astro.contains("Leggi di più"));
+    assert!(!blog_astro.contains("uk-card-primary"));
 }

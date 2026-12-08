@@ -611,7 +611,7 @@ footer {
   <header class="hero">
     <div class="hero-top">
       <div>
-        <h1>joomla2static <span class="badge">v0.2.0</span> <span class="badge badge-ok">Guida Utente</span></h1>
+        <h1>joomla2static <span class="badge">v0.2.1</span> <span class="badge badge-ok">Guida Utente</span></h1>
         <p>Converti un sito Joomla in un sito statico puro (HTML, CSS, JS, immagini e font), pronto per qualsiasi hosting statico senza PHP né database. Usa il generatore qui sotto per costruire subito il comando esatto per le tue esigenze.</p>
       </div>
       <button type="button" class="icon-btn" id="themeToggle" title="Cambia tema chiaro/scuro">
@@ -776,7 +776,7 @@ footer {
 
               <div class="field">
                 <label for="userAgent">User-Agent personalizzato (<code>--user-agent</code>)</label>
-                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.2.0">
+                <input type="text" id="userAgent" placeholder="Default: joomla2static/0.2.1">
                 <span class="hint">Lascia vuoto per il valore predefinito.</span>
               </div>
 
@@ -1186,7 +1186,7 @@ footer {
 
       <article class="feature-card">
         <h3>Esportazione Astro + Sveltia CMS</h3>
-        <p>Con <code>--export-astro &lt;DIR&gt;</code> (e opzionalmente <code>--astro-blog &lt;PATH&gt;</code>) trasforma il sito statico in un progetto <strong>Astro 5 + Sveltia CMS</strong> pronto da modificare da <code>/admin/</code> in italiano (avvisi a scadenza + articoli blog Markdown + layout condiviso).</p>
+        <p>Con <code>--export-astro &lt;DIR&gt;</code> (e opzionalmente <code>--astro-blog &lt;PATH&gt;</code>) trasforma il sito statico in un progetto <strong>Astro 5 + Sveltia CMS</strong> pronto da modificare su <code>/admin/</code> in italiano: avvisi a scadenza, menu drag-and-drop (<code>menu.json</code>), blog Markdown, nuove pagine visuali e pagine esistenti editabili.</p>
       </article>
 
       <article class="feature-card">
@@ -1237,14 +1237,14 @@ footer {
           <tr><td><code>--inject-body-end &lt;FILE&gt;</code></td><td>—</td><td>Inietta (o aggiorna) uno snippet prima di <code>&lt;/body&gt;</code> (es. banner cookie, chat, script JS, ripetibile).</td></tr>
           <tr><td><code>--zip</code></td><td><code>false</code></td><td>Crea in <code>--output</code> un archivio <code>.zip</code> pronto per il server in esercizio (default: <code>&lt;output&gt;/&lt;cartella&gt;.zip</code>), escludendo report, <code>forms-map.json</code> e file OS.</td></tr>
           <tr><td><code>--zip-name &lt;FILE&gt;</code></td><td>auto</td><td>Nome file (in <code>--output</code>) o percorso personalizzato per l'archivio ZIP (attiva automaticamente <code>--zip</code>).</td></tr>
-          <tr><td><code>--export-astro &lt;DIR&gt;</code></td><td>—</td><td>Esporta <code>--output</code> in un progetto <strong>Astro 5 + Sveltia CMS</strong> pronto all'uso in <code>&lt;DIR&gt;</code> (layout condiviso, banner avvisi a scadenza, blog Markdown e <code>/admin/</code> in italiano).</td></tr>
+          <tr><td><code>--export-astro &lt;DIR&gt;</code></td><td>—</td><td>Esporta <code>--output</code> in un progetto <strong>Astro 5 + Sveltia CMS</strong> pronto all'uso in <code>&lt;DIR&gt;</code> (layout condiviso, menu dinamico <code>menu.json</code>, avvisi a scadenza, blog Markdown, nuove pagine visuali e pagine esistenti editabili su <code>/admin/</code>).</td></tr>
           <tr><td><code>--astro-blog &lt;PATH&gt;</code></td><td>—</td><td>Percorso della pagina indice blog/news (es. <code>/novita.html</code> o <code>/blog/</code>) da cui estrarre automaticamente gli articoli in Markdown durante <code>--export-astro</code>.</td></tr>
           <tr><td><code>--serve</code></td><td><code>false</code></td><td>Avvia il server HTTP locale di anteprima per la cartella <code>--output</code>.</td></tr>
           <tr><td><code>--port &lt;PORT&gt;</code></td><td><code>8080</code></td><td>Porta TCP usata dal server di anteprima con <code>--serve</code>.</td></tr>
           <tr><td><code>--render-report &lt;JSON&gt;</code></td><td>—</td><td>Rigenera <code>migration-report.html</code> partendo da un <code>migration-report.json</code> esistente.</td></tr>
           <tr><td><code>--max-pages &lt;N&gt;</code></td><td>—</td><td>Limita il numero massimo di pagine HTML scaricate (utile per prove rapide).</td></tr>
           <tr><td><code>--timeout &lt;SEC&gt;</code></td><td><code>30</code></td><td>Timeout per singola richiesta HTTP in secondi.</td></tr>
-          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.2.0</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
+          <tr><td><code>--user-agent &lt;UA&gt;</code></td><td><code>joomla2static/0.2.1</code></td><td>Header <code>User-Agent</code> personalizzato.</td></tr>
           <tr><td><code>--report &lt;PATH&gt;</code></td><td><code>&lt;output&gt;/migration-report.json</code></td><td>Percorso personalizzato per il file report JSON (e relativo HTML).</td></tr>
           <tr><td><code>--no-report</code></td><td><code>false</code></td><td>Disabilita la generazione dei file di report.</td></tr>
           <tr><td><code>--no-progress</code></td><td><code>false</code></td><td>Disabilita la barra di avanzamento interattiva su terminale.</td></tr>
@@ -1281,7 +1281,7 @@ footer {
   </section>
 
   <footer>
-    joomla2static v0.2.0 — Guida utente interattiva offline (nessuna dipendenza esterna).
+    joomla2static v0.2.1 — Guida utente interattiva offline (nessuna dipendenza esterna).
   </footer>
 </div>
 
