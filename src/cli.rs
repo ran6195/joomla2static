@@ -48,7 +48,7 @@ pub enum EcfFormStatus {
 )]
 pub struct CliArgs {
     /// Starting URL of the Joomla site to mirror (e.g. https://example.com).
-    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "convert_links", "clean_joomla", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end", "zip", "zip_name", "export_astro"])]
+    #[arg(short, long, required_unless_present_any = ["serve", "render_report", "check", "fix_redirects", "convert_links", "clean_joomla", "replace_forms", "extra_urls", "inject_head", "inject_body_start", "inject_body_end", "generate_sitemap", "sitemap_base_url", "zip", "zip_name", "export_astro"])]
     pub url: Option<String>,
 
     /// Convert an existing migration-report.json file into a human-readable HTML report and exit.
@@ -122,6 +122,16 @@ pub struct CliArgs {
     /// Inject an HTML/JS snippet file before `</body>` on every HTML page in `--output`. Can be repeated.
     #[arg(long = "inject-body-end", value_name = "FILE")]
     pub inject_body_end: Vec<PathBuf>,
+
+    /// Generate (or recreate) a Google Search Console–ready `sitemap.xml` inside `--output`
+    /// from all indexable HTML pages (skipping redirect stubs, `noindex`, non-canonical, and `_q_*` pages).
+    #[arg(long, default_value_t = false)]
+    pub generate_sitemap: bool,
+
+    /// Public base URL for `<loc>` entries in the generated `sitemap.xml` (e.g. `https://www.example.com`).
+    /// Implies `--generate-sitemap`; defaults to `--url` or `start_url` from `migration-report.json`.
+    #[arg(long = "sitemap-base-url", value_name = "URL")]
+    pub sitemap_base_url: Option<String>,
 
     /// Create a production-ready `.zip` archive inside `--output` (default: `<output>/<folder>.zip`),
     /// excluding internal reports, `forms-map.json`, and OS metadata files.

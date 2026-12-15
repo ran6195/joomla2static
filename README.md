@@ -13,6 +13,7 @@ Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostr
 - **Conversione link offline (`--convert-links`)**: converte in pochi millisecondi tutti i link e gli asset locali (HTML, `srcset`, attributi YOOtheme `data-*`, `<style>`, file `.css` e stub di redirect) di una cartella già scaricata da `relative` a `root-relative` (`/contatti/`, `/images/logo.png`, default) oppure viceversa con `--link-mode relative`, aggiornando anche `link_mode` in `migration-report.json`.
 - **Migrazione automatica dei `<form>` via API ECF (`--replace-forms`)**: estrae i campi dei moduli di contatto (escludendo login/ricerche/hidden), deduplica i form identici tra pagine, rileva automaticamente lo stile del sito (colori, `border-radius`, Google Font) per `style.theme` (disattivabile con `--no-auto-style`), li crea e pubblica via API REST ECF (`status: "active"` di default, oppure `--forms-status draft`, con `Idempotency-Key` e cache `forms-map.json`) e sostituisce i `<form>` con lo snippet embed + `embed.js`. Supporta `--dry-run` (con validazione `/api/v1/forms/preview`).
 - **Iniezione snippet HTML/JS globali (`--inject-head`, `--inject-body-start`, `--inject-body-end`)**: inietta o aggiorna in modo idempotente codice di template (es. Google Tag Manager, GA4, banner cookie, chat) su tutte le pagine HTML di `--output` (saltando `migration-report.html` e gli stub di redirect). Passando un file vuoto per uno slot rimuove il blocco precedentemente iniettato.
+- **Generazione `sitemap.xml` per Google Search Console (`--generate-sitemap`, `--sitemap-base-url`)**: ricrea in `--output/sitemap.xml` una sitemap XML pulita (standard Sitemaps 0.9 con `<loc>` e `<lastmod>` UTC, suddivisione automatica in `<sitemapindex>` + `sitemap-N.xml` oltre 50.000 URL / 50 MB), escludendo automaticamente redirect stub, pagine con `noindex`/`none`, duplicati non-canonical, snapshot query (`_q_*`), report interni ed eventuali `--exclude`. Funziona sia a fine crawl sia offline su cartelle già scaricate (rilevando l'URL pubblico da `migration-report.json` o da `--sitemap-base-url`), ed è inclusa automaticamente nello `--zip`.
 - **Pacchetto ZIP pronto per la produzione (`--zip`, `--zip-name`)**: genera nella cartella `--output` un archivio `.zip` (default `<output>/<nome-cartella>.zip`) pronto per essere copiato ed estratto direttamente nella webroot del server in esercizio, escludendo automaticamente `migration-report.json`, `migration-report.html`, `forms-map.json`, file di sistema (`.DS_Store`, `Thumbs.db`, `._*`) e lo ZIP stesso.
 - **Esportazione progetto Astro + Sveltia CMS (`--export-astro`, `--astro-blog`)**: trasforma una cartella statica `--output` in un progetto **Astro 5 + Sveltia CMS** pronto all'uso in un solo comando, estraendo automaticamente `Header` (anche dual overlay/solido per homepage + pagine interne), `Footer`, `Layout`, menu dinamico `menu.json` (desktop + mobile), banner `avvisi.json` con auto-scadenza, pannello `/admin/` in italiano con 5 collezioni (**Avvisi e Chiusure**, **Menu di Navigazione**, **Articoli News / Blog**, **Nuove Pagine visuali**, **Pagine del Sito esistenti**), `local_backend: true` e `git init`.
 - **Reportistica JSON + HTML**: genera automaticamente `migration-report.json` e `migration-report.html` (con pagine con `<form>`, link rotti + referrer, redirect ed endpoint dinamici).
@@ -73,6 +74,12 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 # Rigenera il report HTML da un report JSON esistente
 ./target/release/joomla2static --render-report ./dist/migration-report.json
 
+# Ricrea sitemap.xml pulita per Google Search Console da una cartella già scaricata (e rigenera lo ZIP)
+./target/release/joomla2static --generate-sitemap --zip --output ./dist
+
+# Ricrea sitemap.xml forzando il dominio pubblico (es. cambio dominio o cartella senza migration-report.json)
+./target/release/joomla2static --generate-sitemap --sitemap-base-url https://www.esempio.it --output ./dist
+
 # Crea nella cartella di output lo ZIP pronto per il server in esercizio (default: ./dist/dist.zip)
 ./target/release/joomla2static --output ./dist --zip
 
@@ -99,4 +106,4 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 Apri [docs/guida-utente.html](docs/guida-utente.html) direttamente nel browser (funziona completamente offline) per consultare la guida completa e usare il **generatore interattivo di riga di comando**.
 
 ## Build multi-piattaforma (GitHub Actions)
-Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.2.1 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.
+Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.2.2 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.

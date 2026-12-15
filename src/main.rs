@@ -29,6 +29,9 @@ use joomla2static::injector::{InjectConfig, inject_snippets_in_site, print_injec
 use joomla2static::packager::{ZipConfig, package_site_zip, print_zip_summary};
 use joomla2static::redirects::{fix_redirects_from_report, print_redirect_fix_summary};
 use joomla2static::reporter::{print_terminal_summary, render_html_from_json_file};
+use joomla2static::sitemap::{
+    GenerateSitemapConfig, generate_sitemap, print_sitemap_summary,
+};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<ExitCode> {
@@ -36,6 +39,7 @@ async fn main() -> anyhow::Result<ExitCode> {
     let has_inject = !args.inject_head.is_empty()
         || !args.inject_body_start.is_empty()
         || !args.inject_body_end.is_empty();
+    let run_generate_sitemap = args.generate_sitemap || args.sitemap_base_url.is_some();
     let run_zip = args.zip || args.zip_name.is_some();
     let run_export_astro = args.export_astro.is_some();
     let offline_mode = args.serve
@@ -43,6 +47,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         || (args.url.is_none()
             && (!args.extra_urls.is_empty()
                 || has_inject
+                || run_generate_sitemap
                 || run_zip
                 || run_export_astro
                 || args.check
@@ -70,10 +75,11 @@ async fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    // Post-crawl maintenance mode (--add-url, --fix-redirects, --clean-joomla, --convert-links, --replace-forms, --inject-*, --check, --zip, and/or --export-astro without --url).
+    // Post-crawl maintenance mode (--add-url, --fix-redirects, --clean-joomla, --convert-links, --replace-forms, --inject-*, --generate-sitemap, --check, --zip, and/or --export-astro without --url).
     if args.url.is_none()
         && (!args.extra_urls.is_empty()
             || has_inject
+            || run_generate_sitemap
             || run_zip
             || run_export_astro
             || args.fix_redirects
@@ -149,6 +155,12 @@ async fn main() -> anyhow::Result<ExitCode> {
             print_inject_summary(&inject_summary);
         }
 
+        if run_generate_sitemap {
+            let sitemap_cfg = build_generate_sitemap_config(&args)?;
+            let sitemap_summary = generate_sitemap(&sitemap_cfg).await?;
+            print_sitemap_summary(&sitemap_summary);
+        }
+
         if args.check {
             let check_report = check_static_site(&args.output, args.report.as_deref()).await?;
             print_check_report(&check_report);
@@ -187,6 +199,11 @@ async fn main() -> anyhow::Result<ExitCode> {
     } else {
         None
     };
+    let post_sitemap_cfg = if run_generate_sitemap {
+        Some(build_generate_sitemap_config(&args)?)
+    } else {
+        None
+    };
     let post_zip_cfg = if run_zip {
         Some(build_zip_config(&args))
     } else {
@@ -217,6 +234,11 @@ async fn main() -> anyhow::Result<ExitCode> {
         print_inject_summary(&inject_summary);
     }
 
+    if let Some(sitemap_cfg) = post_sitemap_cfg {
+        let sitemap_summary = generate_sitemap(&sitemap_cfg).await?;
+        print_sitemap_summary(&sitemap_summary);
+    }
+
     let mut had_check_failure = false;
     if run_post_check {
         let check_report =
@@ -242,6 +264,18 @@ async fn main() -> anyhow::Result<ExitCode> {
     }
 
     Ok(ExitCode::SUCCESS)
+}
+
+fn build_generate_sitemap_config(args: &CliArgs) -> anyhow::Result<GenerateSitemapConfig> {
+    let exclude_patterns =
+        Config::compile_excludes(&args.excludes, false).context("invalid exclude pattern")?;
+    Ok(GenerateSitemapConfig {
+        output_dir: args.output.clone(),
+        base_url_override: args.sitemap_base_url.clone(),
+        fallback_site_url: args.url.clone(),
+        report_path: args.report.clone(),
+        exclude_patterns,
+    })
 }
 
 fn build_astro_export_config(args: &CliArgs) -> Option<AstroExportConfig> {
