@@ -753,8 +753,9 @@
     <header class="hero">
       <div class="hero-top">
         <div>
-          <h1>joomla2static <span class="badge">v0.2.2</span> <span class="badge badge-ok">Guida Utente</span></h1>
-          <p>Converti un sito Joomla in un sito statico puro (HTML, CSS, JS, immagini e font), pronto per qualsiasi
+          <h1>joomla2static &amp; site2static <span class="badge">v0.3.0</span> <span class="badge badge-ok">Guida Utente</span></h1>
+          <p>Converti un sito Joomla (<code>joomla2static</code>) o qualsiasi sito generico PHP/ASP/HTML/CMS
+            (<code>site2static</code>) in un sito statico puro (HTML, CSS, JS, immagini e font), pronto per qualsiasi
             hosting statico senza PHP né database. Usa il generatore qui sotto per costruire subito il comando esatto
             per le tue esigenze.</p>
         </div>
@@ -947,7 +948,7 @@
 
                 <div class="field">
                   <label for="userAgent">User-Agent personalizzato (<code>--user-agent</code>)</label>
-                  <input type="text" id="userAgent" placeholder="Default: joomla2static/0.2.2">
+                  <input type="text" id="userAgent" placeholder="Default: joomla2static/0.3.0">
                   <span class="hint">Lascia vuoto per il valore predefinito.</span>
                 </div>
 
@@ -966,6 +967,18 @@
                 </div>
 
                 <div class="field">
+                  <label for="crawlDynamicPages">Mappatura pagine <code>.php</code>/<code>.asp</code>/<code>.jsp</code>
+                    (<code>--dynamic-pages</code>)</label>
+                  <select id="crawlDynamicPages">
+                    <option value="" selected>Default dello strumento (html su site2static, preserve su joomla2static)</option>
+                    <option value="html">html (/contatti.php → /contatti.html)</option>
+                    <option value="dir">dir (/contatti.php → /contatti/index.html)</option>
+                    <option value="preserve">preserve (/contatti.php → /contatti.php/index.html)</option>
+                  </select>
+                  <span class="hint">Utile su siti PHP/ASP/JSP per evitare estensioni dinamiche nello statico.</span>
+                </div>
+
+                <div class="field">
                   <label for="crawlZipName">Nome archivio ZIP personalizzato (<code>--zip-name</code>)</label>
                   <input type="text" id="crawlZipName" placeholder="Default: <output>/<cartella>.zip">
                   <span class="hint">Se compilato abilita automaticamente la creazione dello ZIP con quel nome.</span>
@@ -973,7 +986,7 @@
               </div>
 
               <div class="check-list" style="margin-top: 0.75rem;">
-                <label class="check-item">
+                <label class="check-item" id="optNoDefaultExcludesWrap">
                   <input type="checkbox" id="optNoDefaultExcludes">
                   <span>
                     <span class="check-title">Disattiva esclusioni Joomla predefinite
@@ -1048,7 +1061,7 @@
                     <code>--link-mode</code> scelto sotto.</span>
                 </span>
               </label>
-              <label class="check-item">
+              <label class="check-item" id="cfDoCleanWrap">
                 <input type="checkbox" id="cfDoClean">
                 <span>
                   <span class="check-title">Pulisci residui runtime Joomla / 4SEO (<code>--clean-joomla</code>)</span>
@@ -1288,10 +1301,14 @@
         <!-- COLONNA DESTRA: OUTPUT COMANDO -->
         <aside class="output-panel" aria-label="Comando generato">
           <div class="output-toolbar">
+            <select id="toolBinary" aria-label="Strumento (Joomla o Vanilla)">
+              <option value="joomla2static" selected>joomla2static (Joomla)</option>
+              <option value="site2static">site2static (Vanilla / generico)</option>
+            </select>
             <select id="shellPlatform" aria-label="Piattaforma e formato eseguibile">
-              <option value="unix" selected>macOS / Linux (./joomla2static)</option>
-              <option value="win">Windows PowerShell (.\joomla2static.exe)</option>
-              <option value="cargo">Da sorgenti (cargo run --release --)</option>
+              <option value="unix" selected>macOS / Linux (./...)</option>
+              <option value="win">Windows PowerShell (.\....exe)</option>
+              <option value="cargo">Da sorgenti (cargo run --release)</option>
             </select>
             <label class="toggle-inline">
               <input type="checkbox" id="multiLine" checked>
@@ -1390,6 +1407,14 @@
       <h2>Tutte le funzionalità di joomla2static</h2>
       <p class="section-sub">Cosa gestisce automaticamente il tool durante e dopo la copia del sito.</p>
       <div class="feature-grid">
+        <article class="feature-card">
+          <h3>Versione Vanilla per siti non-Joomla (<code>site2static</code>)</h3>
+          <p>Il binario dedicato <code>site2static</code> (compilato nello stesso progetto) rimuove le esclusioni e le
+            euristiche Joomla, converte di default pagine <code>.php</code>/<code>.asp</code>/<code>.aspx</code>/<code>.jsp</code>
+            in <code>.html</code> (o directory pulite con <code>--dynamic-pages dir</code>), pulisce token CSRF generici
+            e mantiene tutte le feature avanzate (Sitemap, ECF, GTM, ZIP, Astro).</p>
+        </article>
+
         <article class="feature-card">
           <h3>Crawling same-site &amp; SEF URL</h3>
           <p>Rimane strettamente sul dominio scelto (trattando <code>www.</code> e dominio root come identici). Gli URL
@@ -1635,6 +1660,14 @@
                 JS, ripetibile).</td>
             </tr>
             <tr>
+              <td><code>--dynamic-pages &lt;MODE&gt;</code></td>
+              <td><code>html</code> (<code>site2static</code>) / <code>preserve</code> (<code>joomla2static</code>)</td>
+              <td>Mappatura delle pagine con estensione server-side (<code>.php</code>, <code>.asp</code>,
+                <code>.aspx</code>, <code>.jsp</code>): <code>html</code> (<code>/pagina.php</code> →
+                <code>pagina.html</code>), <code>dir</code> (<code>pagina/index.html</code>) o
+                <code>preserve</code> (<code>pagina.php/index.html</code>).</td>
+            </tr>
+            <tr>
               <td><code>--generate-sitemap</code></td>
               <td><code>false</code></td>
               <td>Genera o ricrea <code>sitemap.xml</code> in <code>--output</code> per Google Search Console,
@@ -1702,7 +1735,7 @@
             </tr>
             <tr>
               <td><code>--user-agent &lt;UA&gt;</code></td>
-              <td><code>joomla2static/0.2.2</code></td>
+              <td><code>joomla2static/0.3.0</code></td>
               <td>Header <code>User-Agent</code> personalizzato.</td>
             </tr>
             <tr>
@@ -1771,7 +1804,7 @@
     </section>
 
     <footer>
-      joomla2static v0.2.2 — Guida utente interattiva offline (nessuna dipendenza esterna).
+      joomla2static v0.3.0 — Guida utente interattiva offline (nessuna dipendenza esterna).
     </footer>
   </div>
 
@@ -1959,6 +1992,9 @@
         $("userAgent").value = "";
         $("reportPath").value = "";
         $("optCheckAfter").checked = true;
+        $("optSitemapAfter").checked = false;
+        $("crawlSitemapBaseUrl").value = "";
+        $("crawlDynamicPages").value = "";
         $("optZipAfter").checked = false;
         $("crawlZipName").value = "";
         $("optNoStubs").checked = false;
@@ -1972,6 +2008,8 @@
         $("cfDoFix").checked = true;
         $("cfDoClean").checked = false;
         $("cfDoConvert").checked = false;
+        $("cfDoSitemap").checked = false;
+        $("cfSitemapBaseUrl").value = "";
         $("cfDoCheck").checked = true;
         $("cfDoZip").checked = false;
         $("cfZipName").value = "";
@@ -2033,13 +2071,20 @@
       }
 
       function buildCommand() {
+        const tool = $("toolBinary").value;
+        const isVanilla = tool === "site2static";
         const platform = $("shellPlatform").value;
         const bin =
           platform === "win"
-            ? ".\\joomla2static.exe"
+            ? ".\\" + tool + ".exe"
             : platform === "cargo"
-              ? "cargo run --release --"
-              : "./joomla2static";
+              ? isVanilla
+                ? "cargo run --release --bin site2static --"
+                : "cargo run --release --"
+              : "./" + tool;
+
+        $("optNoDefaultExcludesWrap").classList.toggle("hidden", isVanilla);
+        $("cfDoCleanWrap").classList.toggle("hidden", isVanilla);
 
         const groups = []; // array di { flag, value? }
         const notes = [];
@@ -2115,9 +2160,17 @@
             notes.push("Esclude gli URL corrispondenti a " + excludes.length + " pattern personalizzati.");
           }
 
-          if ($("optNoDefaultExcludes").checked) {
+          if (!isVanilla && $("optNoDefaultExcludes").checked) {
             groups.push({ flag: "--no-default-excludes" });
             notes.push("Disattiva le esclusioni Joomla predefinite (/component/, /administrator/, ecc.).");
+          }
+
+          const dynPages = $("crawlDynamicPages").value;
+          if (dynPages) {
+            groups.push({ flag: "--dynamic-pages", value: dynPages });
+            notes.push("Mappa le pagine dinamiche (.php/.asp/.jsp) in modalità '" + dynPages + "'.");
+          } else if (isVanilla) {
+            notes.push("Modalità site2static (vanilla): nessuna esclusione Joomla, converte .php/.asp/.jsp in .html.");
           }
 
           if ($("optNoStubs").checked) {
@@ -2175,7 +2228,7 @@
 
         } else if (activeMode === "checkfix") {
           const doFix = $("cfDoFix").checked;
-          const doClean = $("cfDoClean").checked;
+          const doClean = !isVanilla && $("cfDoClean").checked;
           const doConvert = $("cfDoConvert").checked;
           const doSitemap = $("cfDoSitemap").checked;
           const cfSitemapBase = $("cfSitemapBaseUrl").value.trim();

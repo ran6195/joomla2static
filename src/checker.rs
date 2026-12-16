@@ -13,15 +13,16 @@ use anyhow::{Context, bail};
 use lol_html::{HtmlRewriter, Settings, element, text};
 use url::Url;
 
+use crate::cli::DynamicPageMapping;
 use crate::error::{AppError, AppResult};
 use crate::parser::{
     decode_html_entities, is_asset_link_rel, parse_srcset, rewrite_css_tokens,
     rewrite_inline_style_urls,
 };
-use crate::redirects::build_html_redirect_map;
+use crate::redirects::build_html_redirect_map_with_mapping;
 use crate::reporter::MigrationReport;
 use crate::url_utils::{
-    LocalRef, looks_like_asset_path, resolve_local_ref, url_to_local_path,
+    LocalRef, looks_like_asset_path, resolve_local_ref, url_to_local_path_with_mapping,
 };
 
 /// Category of a checked local reference.
@@ -569,13 +570,17 @@ async fn load_report_hints(output_dir: &Path, report_path: Option<&Path>) -> Rep
         };
         redirect_pairs.push((from_url, to_url));
     }
-    let redirect_map = build_html_redirect_map(output_dir, &redirect_pairs);
+    let dynamic_mapping = DynamicPageMapping::from_report_str(&report.dynamic_page_mapping);
+    let redirect_map =
+        build_html_redirect_map_with_mapping(output_dir, &redirect_pairs, dynamic_mapping);
 
     let mut source_broken = HashMap::new();
     for broken in &report.broken_links {
         if let Ok(url) = Url::parse(&broken.url) {
             let is_asset = looks_like_asset_path(&url);
-            if let Ok(local_path) = url_to_local_path(&url, !is_asset) {
+            if let Ok(local_path) =
+                url_to_local_path_with_mapping(&url, !is_asset, dynamic_mapping)
+            {
                 source_broken.insert(local_path, broken.status);
             }
         }

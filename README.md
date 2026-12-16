@@ -1,6 +1,9 @@
-# joomla2static
+# joomla2static & site2static
 
-Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostruirlo localmente come sito statico puro (HTML, CSS, JS, immagini, font), pronto per qualsiasi hosting statico senza PHP né database.
+Strumenti CLI in Rust per effettuare il crawling di un sito web e ricostruirlo localmente come sito statico puro (HTML, CSS, JS, immagini, font), pronto per qualsiasi hosting statico senza PHP né database:
+
+- **`joomla2static`**: ottimizzato per siti **Joomla** (esclusioni predefinite `/administrator/`, `/component/`, pulizia automatica 4SEO/keepalive/generator/CSRF Joomla).
+- **`site2static`**: versione **vanilla / CMS-agnostic** per qualsiasi sito non-Joomla (PHP custom, ASP/ASPX, JSP, HTML statico, altri CMS): nessuna esclusione Joomla, mappatura pulita delle pagine dinamiche `.php`/`.asp`/`.aspx`/`.jsp` in `.html` (o directory `/pagina/` con `--dynamic-pages dir`), pulizia CSRF generica (`_token`, `csrfmiddlewaretoken`, `_wpnonce`, ecc.), report con etichette neutre e tutte le funzionalità avanzate (`--generate-sitemap`, `--replace-forms`, `--inject-*`, `--check`, `--fix-redirects`, `--convert-links`, `--zip`, `--export-astro`).
 
 ## Funzionalità principali
 - **Crawling concorrente same-site** (`www.example.com == example.com`) con limite di concorrenza (`--concurrency`), `--delay-ms`, `--max-pages`, seeding opzionale da `sitemap.xml` / `sitemapindex` e aggiunta di pagine orfane (es. *thank-you page*) con `--add-url` sia durante il crawl sia a posteriori su cartelle già scaricate.
@@ -22,8 +25,22 @@ Strumento CLI in Rust per effettuare il crawling di un sito web Joomla e ricostr
 ## Uso rapido
 
 ```bash
-# Build release
+# Build release (compila sia target/release/joomla2static sia target/release/site2static)
 cargo build --release
+
+# Crawl completo di un sito generico / non-Joomla con site2static (converte .php/.asp -> .html, genera sitemap e ZIP)
+./target/release/site2static \
+  --url https://example.com \
+  --output ./dist \
+  --generate-sitemap \
+  --check \
+  --zip
+
+# site2static con URL puliti senza estensione (/chi-siamo.php -> /chi-siamo/index.html)
+./target/release/site2static \
+  --url https://example.com \
+  --dynamic-pages dir \
+  --output ./dist
 
 # Crawl completo di un sito Joomla (con fix redirect automatico + verifica finale)
 ./target/release/joomla2static \
@@ -106,4 +123,4 @@ ECF_API_KEY="ecf_..." ./target/release/joomla2static \
 Apri [docs/guida-utente.html](docs/guida-utente.html) direttamente nel browser (funziona completamente offline) per consultare la guida completa e usare il **generatore interattivo di riga di comando**.
 
 ## Build multi-piattaforma (GitHub Actions)
-Ogni push su `main` esegue test, `clippy` e compila gli eseguibili per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.2.2 && git push --tags`) viene pubblicata automaticamente una GitHub Release con i binari allegati.
+Ogni push su `main` esegue test, `clippy` e compila entrambi gli eseguibili (`joomla2static` e `site2static`) per **Windows (`x86_64`)**, **macOS (`arm64`)** e **Linux (`x86_64`)**, scaricabili dalla tab **Actions**. Creando un tag `v*` (es. `git tag v0.3.0 && git push --tags`) viene pubblicata automaticamente una GitHub Release con tutti i binari allegati.

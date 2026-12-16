@@ -7,7 +7,7 @@ use std::time::Duration;
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
 use serde::{Deserialize, Serialize};
 
-use crate::cli::{Config, LinkMode};
+use crate::cli::{Config, LinkMode, SiteProfile};
 use crate::crawler::CrawlSummary;
 use crate::downloader::ResourceKind;
 use crate::error::{AppError, AppResult};
@@ -76,6 +76,12 @@ impl ProgressTracker {
 /// Top-level JSON migration report exported to `migration-report.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MigrationReport {
+    #[serde(default)]
+    pub tool_name: String,
+    #[serde(default)]
+    pub site_profile: String,
+    #[serde(default)]
+    pub dynamic_page_mapping: String,
     pub start_url: String,
     pub output_dir: String,
     pub link_mode: String,
@@ -86,6 +92,22 @@ pub struct MigrationReport {
     pub broken_links: Vec<ReportedBrokenLink>,
     pub redirects: Vec<ReportedRedirect>,
     pub pages_requiring_manual_review: Vec<ManualReviewPage>,
+}
+
+impl MigrationReport {
+    /// Returns the display CLI name for this report (`joomla2static` or `site2static`).
+    pub fn display_tool_name(&self) -> &str {
+        if self.tool_name.trim().is_empty() {
+            "joomla2static"
+        } else {
+            self.tool_name.as_str()
+        }
+    }
+
+    /// Returns `true` when this report was generated under the CMS-agnostic generic profile.
+    pub fn is_generic_profile(&self) -> bool {
+        SiteProfile::from_report_str(&self.site_profile) == SiteProfile::Generic
+    }
 }
 
 /// Aggregate numeric statistics for the migration run.
@@ -244,6 +266,9 @@ impl MigrationReport {
         .to_string();
 
         Self {
+            tool_name: config.tool_name.clone(),
+            site_profile: config.profile.as_str().to_string(),
+            dynamic_page_mapping: config.dynamic_page_mapping.as_str().to_string(),
             start_url: config.start_url.to_string(),
             output_dir: config.output_dir.to_string_lossy().into_owned(),
             link_mode,
@@ -723,7 +748,7 @@ summary {{
 <body>
 <div class="container">
   <header class="hero">
-    <h1>Report Migrazione <code>joomla2static</code> {status_badge}</h1>
+    <h1>Report Migrazione <code>{tool_name}</code> {status_badge}</h1>
     <div class="meta-list">
       <span>Sito: <a href="{start_url}" target="_blank" rel="noopener">{start_url}</a></span>
       <span>Output: <code>{output_dir}</code></span>
@@ -756,13 +781,14 @@ summary {{
       <div class="kpi-sub">Redirect: {redirects}</div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">Pulizia Joomla</div>
-      <div class="kpi-value">{gens}</div>
-      <div class="kpi-sub">generator | &lt;base&gt;: {bases}</div>
+      <div class="kpi-label">{cleanup_label}</div>
+      <div class="kpi-value">{cleanup_value}</div>
+      <div class="kpi-sub">{cleanup_sub}</div>
     </div>
   </section>
 "#,
         title = escape_html(&report.start_url),
+        tool_name = escape_html(report.display_tool_name()),
         status_badge = status_badge,
         start_url = escape_html(&report.start_url),
         output_dir = escape_html(&report.output_dir),
@@ -777,8 +803,24 @@ summary {{
         csrf = report.stats.csrf_tokens_removed,
         broken = report.stats.broken_links_count,
         redirects = report.stats.redirects_count,
-        gens = report.stats.generators_removed,
-        bases = report.stats.base_tags_removed,
+        cleanup_label = if report.is_generic_profile() {
+            "Pulizia HTML"
+        } else {
+            "Pulizia Joomla"
+        },
+        cleanup_value = if report.is_generic_profile() {
+            report.stats.base_tags_removed + report.stats.csrf_tokens_removed
+        } else {
+            report.stats.generators_removed
+        },
+        cleanup_sub = if report.is_generic_profile() {
+            format!(
+                "&lt;base&gt;: {} | CSRF: {}",
+                report.stats.base_tags_removed, report.stats.csrf_tokens_removed
+            )
+        } else {
+            format!("generator | &lt;base&gt;: {}", report.stats.base_tags_removed)
+        },
     );
 
     // 1. Forms section (highlighted first for manual post-migration review)
@@ -1031,12 +1073,17 @@ summary {{
     }
     html.push_str("        </tbody>\n      </table>\n    </div>\n  </section>\n");
 
-    // 5. Dynamic Joomla findings (collapsible so pages with common joomla-script-options stay tidy)
+    // 5. Dynamic findings (collapsible so pages with common dynamic patterns stay tidy)
     let _ = write!(
         html,
         r#"  <section class="card" id="dynamic">
-    <h2>Script ed endpoint dinamici Joomla rilevati <span class="badge badge-neutral">{count} pagine</span></h2>
+    <h2>{heading} <span class="badge badge-neutral">{count} pagine</span></h2>
 "#,
+        heading = if report.is_generic_profile() {
+            "Script ed endpoint dinamici rilevati"
+        } else {
+            "Script ed endpoint dinamici Joomla rilevati"
+        },
         count = dynamic_pages.len()
     );
     if dynamic_pages.is_empty() {
@@ -1136,7 +1183,7 @@ fn escape_html(input: &str) -> String {
 
 /// Prints a clean human-readable migration summary to stdout.
 pub fn print_terminal_summary(report: &MigrationReport, report_path: Option<&Path>) {
-    println!("\n=== Riepilogo Migrazione joomla2static ===");
+    println!("\n=== Riepilogo Migrazione {} ===", report.display_tool_name());
     if report.interrupted {
         println!("Stato               : INTERROTTO (Ctrl+C — output e report parziali)");
     }
@@ -1173,12 +1220,19 @@ pub fn print_terminal_summary(report: &MigrationReport, report_path: Option<&Pat
         );
     }
     println!("Link rotti/errori   : {}", report.stats.broken_links_count);
-    println!(
-        "Pulizia Joomla      : {} generator rimossi, {} <base> rimossi, {} token CSRF rimossi",
-        report.stats.generators_removed,
-        report.stats.base_tags_removed,
-        report.stats.csrf_tokens_removed
-    );
+    if report.is_generic_profile() {
+        println!(
+            "Pulizia HTML        : {} <base> rimossi, {} token CSRF rimossi",
+            report.stats.base_tags_removed, report.stats.csrf_tokens_removed
+        );
+    } else {
+        println!(
+            "Pulizia Joomla      : {} generator rimossi, {} <base> rimossi, {} token CSRF rimossi",
+            report.stats.generators_removed,
+            report.stats.base_tags_removed,
+            report.stats.csrf_tokens_removed
+        );
+    }
     if let Some(path) = report_path {
         println!("Report JSON         : {}", path.display());
         println!(

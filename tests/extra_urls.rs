@@ -10,7 +10,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use joomla2static::checker::check_static_site;
-use joomla2static::cli::{CliArgs, Config, LinkMode};
+use joomla2static::cli::{CliArgs, Config, LinkMode, SiteProfile};
 use joomla2static::crawler::{AddPagesConfig, add_pages_to_existing_site};
 
 #[tokio::test]
@@ -157,6 +157,8 @@ async fn standalone_add_url_fetches_only_orphan_page_and_missing_assets_and_appl
         user_agent: "joomla2static-test".to_string(),
         delay: Duration::from_millis(0),
         create_redirect_stubs: true,
+        default_profile: SiteProfile::Joomla,
+        dynamic_page_mapping_override: None,
     };
 
     let summary = add_pages_to_existing_site(&add_cfg)

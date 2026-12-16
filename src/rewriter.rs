@@ -13,16 +13,17 @@ use url::Url;
 use crate::cleaner::{
     is_joomla_keepalive_script_src, is_joomla_runtime_junk_class, is_wblapi_runtime_url,
 };
-use crate::cli::LinkMode;
+use crate::cli::{DynamicPageMapping, LinkMode, SiteProfile};
 use crate::error::{AppError, AppResult};
 use crate::parser::{
     DynamicFinding, FormFinding, HtmlAnalysis, decode_html_entities, detect_dynamic_patterns,
-    format_srcset, is_asset_link_rel, is_joomla_csrf_token_name, is_joomla_generator, parse_srcset,
-    rewrite_css_tokens, rewrite_inline_style_urls,
+    detect_generic_dynamic_patterns, format_srcset, is_asset_link_rel, is_generic_csrf_token_name,
+    is_joomla_csrf_token_name, is_joomla_generator, parse_srcset, rewrite_css_tokens,
+    rewrite_inline_style_urls,
 };
 use crate::url_utils::{
     is_excluded, is_same_site, looks_like_asset_path, resolve_same_site_url, to_rewritten_url,
-    url_to_local_path,
+    url_to_local_path, url_to_local_path_with_mapping,
 };
 
 /// Context required to analyze and rewrite a single HTML document.
@@ -33,6 +34,8 @@ pub struct HtmlRewriteContext<'a> {
     pub current_doc_path: &'a Path,
     pub exclude_patterns: &'a [Regex],
     pub link_mode: LinkMode,
+    pub profile: SiteProfile,
+    pub dynamic_page_mapping: DynamicPageMapping,
 }
 
 /// Output of rewriting an HTML document: rewritten bytes plus extracted links and findings.
@@ -140,8 +143,11 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
     let mut rewriter = HtmlRewriter::new(
         Settings {
             element_content_handlers: vec![
-                // 1. Remove Joomla generator meta tag.
+                // 1. Remove Joomla generator meta tag (Joomla profile only).
                 element!("meta[name]", move |el| {
+                    if ctx.profile != SiteProfile::Joomla {
+                        return Ok(());
+                    }
                     let is_generator = el
                         .get_attribute("name")
                         .is_some_and(|n| n.eq_ignore_ascii_case("generator"));
@@ -176,6 +182,7 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
                 element!("a[href], area[href]", move |el| {
                     if let Some(raw_href) = el.get_attribute("href") {
                         record_dynamic_findings(
+                            ctx.profile,
                             &mut analysis_a.borrow_mut(),
                             "link-href",
                             &raw_href,
@@ -190,7 +197,11 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
                             }
 
                             let is_asset = looks_like_asset_path(&normalized);
-                            if let Ok(target_path) = url_to_local_path(&normalized, !is_asset) {
+                            if let Ok(target_path) = url_to_local_path_with_mapping(
+                                &normalized,
+                                !is_asset,
+                                ctx.dynamic_page_mapping,
+                            ) {
                                 {
                                     let mut guard = analysis_a.borrow_mut();
                                     if is_asset {
@@ -233,23 +244,26 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
                     }
                     Ok(())
                 }),
-                // 5. Remove dead Joomla/4SEO runtime <script> tags (4SEO_cron, 4SEO_performance_probe,
-                //    _wblapi, keepalive*.js); otherwise rewrite <script src="..."> and inspect dynamic endpoints.
+                // 5. Remove dead Joomla/4SEO runtime <script> tags (Joomla profile only);
+                //    otherwise rewrite <script src="..."> and inspect dynamic endpoints.
                 element!("script", move |el| {
-                    if let Some(cls) = el.get_attribute("class")
+                    if ctx.profile == SiteProfile::Joomla
+                        && let Some(cls) = el.get_attribute("class")
                         && is_joomla_runtime_junk_class(&cls)
                     {
                         el.remove();
                         return Ok(());
                     }
                     if let Some(raw_src) = el.get_attribute("src") {
-                        if is_wblapi_runtime_url(&raw_src)
-                            || is_joomla_keepalive_script_src(&raw_src)
+                        if ctx.profile == SiteProfile::Joomla
+                            && (is_wblapi_runtime_url(&raw_src)
+                                || is_joomla_keepalive_script_src(&raw_src))
                         {
                             el.remove();
                             return Ok(());
                         }
                         record_dynamic_findings(
+                            ctx.profile,
                             &mut analysis_script_src.borrow_mut(),
                             "script-src",
                             &raw_src,
@@ -266,22 +280,24 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
                     }
                     Ok(())
                 }),
-                // 5b. Remove dead 4SEO cron <noscript class="4SEO_cron"> blocks.
+                // 5b. Remove dead 4SEO cron <noscript class="4SEO_cron"> blocks (Joomla profile only).
                 element!("noscript[class]", move |el| {
-                    if let Some(cls) = el.get_attribute("class")
+                    if ctx.profile == SiteProfile::Joomla
+                        && let Some(cls) = el.get_attribute("class")
                         && is_joomla_runtime_junk_class(&cls)
                     {
                         el.remove();
                     }
                     Ok(())
                 }),
-                // 6. Inspect inline <script> blocks for Joomla AJAX / CSRF JS options.
+                // 6. Inspect inline <script> blocks for dynamic AJAX / CSRF endpoints.
                 text!("script", move |chunk| {
                     let mut buf = script_buf_text.borrow_mut();
                     buf.push_str(chunk.as_str());
                     if chunk.last_in_text_node() {
                         if !buf.trim().is_empty() {
                             record_dynamic_findings(
+                                ctx.profile,
                                 &mut analysis_script_text.borrow_mut(),
                                 "inline-script",
                                 &buf,
@@ -296,7 +312,8 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
                     let cur_base = base_for_media.borrow().clone();
                     let tag = el.tag_name();
 
-                    if tag == "img"
+                    if ctx.profile == SiteProfile::Joomla
+                        && tag == "img"
                         && let Some(raw_src) = el.get_attribute("src")
                         && is_wblapi_runtime_url(&raw_src)
                     {
@@ -448,12 +465,13 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
 
                     let mut guard = analysis_form.borrow_mut();
                     if let Some(ref act) = action {
-                        record_dynamic_findings(&mut guard, "form-action", act);
+                        record_dynamic_findings(ctx.profile, &mut guard, "form-action", act);
                     }
                     guard.forms.push(FormFinding { action, method, id });
                     Ok(())
                 }),
-                // 10. Remove hidden Joomla CSRF token inputs (<input type="hidden" name="<32-hex>" value="1">).
+                // 10. Remove hidden CSRF token inputs (Joomla 32-hex in Joomla mode;
+                //     standard web framework CSRF token names in Generic mode).
                 element!("input[type]", move |el| {
                     let is_hidden = el
                         .get_attribute("type")
@@ -462,14 +480,22 @@ pub fn rewrite_html(html_bytes: &[u8], ctx: &HtmlRewriteContext<'_>) -> AppResul
                         return Ok(());
                     }
 
-                    let has_csrf_name = el
-                        .get_attribute("name")
-                        .is_some_and(|n| is_joomla_csrf_token_name(n.trim()));
-                    let has_csrf_value = el
-                        .get_attribute("value")
-                        .is_some_and(|v| v.trim() == "1");
+                    let should_remove = match ctx.profile {
+                        SiteProfile::Joomla => {
+                            let has_csrf_name = el
+                                .get_attribute("name")
+                                .is_some_and(|n| is_joomla_csrf_token_name(n.trim()));
+                            let has_csrf_value = el
+                                .get_attribute("value")
+                                .is_some_and(|v| v.trim() == "1");
+                            has_csrf_name && has_csrf_value
+                        }
+                        SiteProfile::Generic => el
+                            .get_attribute("name")
+                            .is_some_and(|n| is_generic_csrf_token_name(n.trim())),
+                    };
 
-                    if has_csrf_name && has_csrf_value {
+                    if should_remove {
                         el.remove();
                         analysis_csrf.borrow_mut().removed_csrf_inputs += 1;
                     }
@@ -606,8 +632,16 @@ fn rewrite_json_media_object(
     changed
 }
 
-fn record_dynamic_findings(analysis: &mut HtmlAnalysis, source: &'static str, text: &str) {
-    let kinds = detect_dynamic_patterns(text);
+fn record_dynamic_findings(
+    profile: SiteProfile,
+    analysis: &mut HtmlAnalysis,
+    source: &'static str,
+    text: &str,
+) {
+    let kinds = match profile {
+        SiteProfile::Joomla => detect_dynamic_patterns(text),
+        SiteProfile::Generic => detect_generic_dynamic_patterns(source, text),
+    };
     if kinds.is_empty() {
         return;
     }
@@ -689,6 +723,8 @@ mod tests {
             current_doc_path,
             exclude_patterns: &excludes,
             link_mode: LinkMode::RootRelative,
+            profile: SiteProfile::Joomla,
+            dynamic_page_mapping: DynamicPageMapping::Preserve,
         };
 
         let out = rewrite_html(JOOMLA_FIXTURE.as_bytes(), &ctx).expect("rewrite should succeed");
@@ -771,6 +807,8 @@ mod tests {
             current_doc_path,
             exclude_patterns: &excludes,
             link_mode: LinkMode::Relative,
+            profile: SiteProfile::Joomla,
+            dynamic_page_mapping: DynamicPageMapping::Preserve,
         };
 
         let out = rewrite_html(JOOMLA_FIXTURE.as_bytes(), &ctx).expect("rewrite should succeed");
@@ -880,6 +918,8 @@ mod tests {
             current_doc_path,
             exclude_patterns: &excludes,
             link_mode: LinkMode::Relative,
+            profile: SiteProfile::Joomla,
+            dynamic_page_mapping: DynamicPageMapping::Preserve,
         };
 
         let out = rewrite_html(html.as_bytes(), &ctx).expect("rewrite should succeed");
@@ -905,6 +945,8 @@ mod tests {
             current_doc_path,
             exclude_patterns: &excludes,
             link_mode: LinkMode::RootRelative,
+            profile: SiteProfile::Joomla,
+            dynamic_page_mapping: DynamicPageMapping::Preserve,
         };
 
         let out = rewrite_html(html.as_bytes(), &ctx).expect("rewrite should succeed");

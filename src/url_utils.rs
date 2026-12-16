@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use regex::Regex;
 use url::Url;
 
-use crate::cli::LinkMode;
+use crate::cli::{DynamicPageMapping, LinkMode};
 use crate::error::{AppError, AppResult};
 
 /// Query parameters stripped during URL normalization (tracking / session noise).
@@ -21,8 +21,27 @@ const STRIPPED_QUERY_PARAMS: &[&str] = &[
     "_gl",
 ];
 
-/// Dynamic server-side script extensions whose query strings identify distinct generated assets.
-const DYNAMIC_SCRIPT_EXTENSIONS: &[&str] = &["php", "phtml", "asp", "aspx", "jsp", "cgi"];
+/// Dynamic server-side script extensions whose query strings identify distinct generated assets
+/// or whose HTML pages can be rewritten cleanly to `.html` / directory paths in generic mode.
+const DYNAMIC_SCRIPT_EXTENSIONS: &[&str] = &[
+    "php", "phtml", "asp", "aspx", "jsp", "cfm", "cgi", "do", "action",
+];
+
+/// Filenames treated as directory index documents in generic dynamic-page mapping modes.
+const DIRECTORY_INDEX_FILENAMES: &[&str] = &[
+    "index.php",
+    "index.phtml",
+    "index.asp",
+    "index.aspx",
+    "index.jsp",
+    "index.cfm",
+    "index.html",
+    "index.htm",
+    "default.asp",
+    "default.aspx",
+    "default.html",
+    "default.htm",
+];
 
 /// File extensions treated as static assets rather than SEF HTML routes.
 const STATIC_ASSET_EXTENSIONS: &[&str] = &[
@@ -225,11 +244,21 @@ pub fn looks_like_asset_path(url: &Url) -> bool {
 ///   - Strips cache-busting query strings when a file extension is present; otherwise encodes
 ///     a deterministic hash suffix so dynamically served assets remain unique.
 pub fn url_to_local_path(url: &Url, is_html: bool) -> AppResult<PathBuf> {
+    url_to_local_path_with_mapping(url, is_html, DynamicPageMapping::Preserve)
+}
+
+/// Maps a URL to a safe, relative filesystem path inside the output directory, honoring
+/// `dynamic_mapping` for server-side HTML extensions (`.php`, `.asp`, `.aspx`, `.jsp`, etc.).
+pub fn url_to_local_path_with_mapping(
+    url: &Url,
+    is_html: bool,
+    dynamic_mapping: DynamicPageMapping,
+) -> AppResult<PathBuf> {
     let raw_segments = extract_safe_segments(url.path())?;
     let query = url.query().filter(|q| !q.is_empty());
 
     let rel_path = if is_html {
-        map_html_path(raw_segments, query)
+        map_html_path(raw_segments, query, dynamic_mapping)
     } else {
         map_asset_path(raw_segments, query)
     };
@@ -437,23 +466,77 @@ fn format_relative(target_path: &Path, current_doc_path: &Path) -> String {
     rel_parts.join("/")
 }
 
-fn map_html_path(mut segments: Vec<String>, query: Option<&str>) -> PathBuf {
-    // Handle root or `/index.php`
-    if segments.is_empty()
-        || (segments.len() == 1 && segments[0].eq_ignore_ascii_case("index.php"))
-    {
+fn is_directory_index_filename(segment: &str) -> bool {
+    let lower = segment.to_ascii_lowercase();
+    DIRECTORY_INDEX_FILENAMES.contains(&lower.as_str())
+}
+
+fn strip_dynamic_page_extension(segment: &str) -> Option<&str> {
+    let (stem, ext) = segment.rsplit_once('.')?;
+    if stem.is_empty() || ext.is_empty() {
+        return None;
+    }
+    if DYNAMIC_SCRIPT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) {
+        Some(stem)
+    } else {
+        None
+    }
+}
+
+fn map_html_path(
+    mut segments: Vec<String>,
+    query: Option<&str>,
+    dynamic_mapping: DynamicPageMapping,
+) -> PathBuf {
+    let is_root_index = segments.is_empty()
+        || (segments.len() == 1
+            && if dynamic_mapping == DynamicPageMapping::Preserve {
+                segments[0].eq_ignore_ascii_case("index.php")
+            } else {
+                is_directory_index_filename(&segments[0])
+            });
+
+    if is_root_index {
         return match query {
             Some(q) => PathBuf::from(format!("_q_{}", stable_short_hash(q))).join("index.html"),
             None => PathBuf::from("index.html"),
         };
     }
 
-    // Strip Joomla's `/index.php/...` front-controller prefix if present in SEF paths.
+    // Strip front-controller `/index.php/...` prefix if present in SEF paths.
     if segments[0].eq_ignore_ascii_case("index.php") {
         segments.remove(0);
     }
 
+    if dynamic_mapping != DynamicPageMapping::Preserve
+        && segments
+            .last()
+            .is_some_and(|last| is_directory_index_filename(last))
+    {
+        segments.pop();
+        if segments.is_empty() {
+            return match query {
+                Some(q) => {
+                    PathBuf::from(format!("_q_{}", stable_short_hash(q))).join("index.html")
+                }
+                None => PathBuf::from("index.html"),
+            };
+        }
+        let mut path: PathBuf = segments.into_iter().collect();
+        if let Some(q) = query {
+            path.push(format!("_q_{}", stable_short_hash(q)));
+        }
+        path.push("index.html");
+        return path;
+    }
+
     if let Some(q) = query {
+        if dynamic_mapping != DynamicPageMapping::Preserve
+            && let Some(last) = segments.last_mut()
+            && let Some(stem) = strip_dynamic_page_extension(last)
+        {
+            *last = stem.to_string();
+        }
         let mut path: PathBuf = segments.into_iter().collect();
         path.push(format!("_q_{}", stable_short_hash(q)));
         path.push("index.html");
@@ -464,6 +547,25 @@ fn map_html_path(mut segments: Vec<String>, query: Option<&str>) -> PathBuf {
         let lower = last.to_ascii_lowercase();
         if lower.ends_with(".html") || lower.ends_with(".htm") {
             return segments.into_iter().collect();
+        }
+    }
+
+    if dynamic_mapping != DynamicPageMapping::Preserve
+        && let Some(last) = segments.last_mut()
+        && let Some(stem) = strip_dynamic_page_extension(last)
+    {
+        match dynamic_mapping {
+            DynamicPageMapping::Html => {
+                *last = format!("{stem}.html");
+                return segments.into_iter().collect();
+            }
+            DynamicPageMapping::Dir => {
+                *last = stem.to_string();
+                let mut path: PathBuf = segments.into_iter().collect();
+                path.push("index.html");
+                return path;
+            }
+            DynamicPageMapping::Preserve => {}
         }
     }
 

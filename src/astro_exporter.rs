@@ -284,6 +284,7 @@ pub fn export_astro_project_sync(cfg: &AstroExportConfig) -> anyhow::Result<Astr
     let public_media_folder = format!("/{media_folder}");
 
     let shared_head = extract_shared_head_tags(&home_html);
+    let body_class = extract_body_class(&home_html);
     let (home_header_html, footer_html, has_tm_page) = extract_header_and_footer(&home_html);
 
     // If the homepage uses a transparent overlay header (YOOtheme `tm-header-overlay`), extract
@@ -341,6 +342,7 @@ pub fn export_astro_project_sync(cfg: &AstroExportConfig) -> anyhow::Result<Astr
         render_layout_astro(
             &site_description,
             &shared_head,
+            body_class.as_deref(),
             has_tm_page,
             distinct_home_header.is_some(),
         ),
@@ -1747,12 +1749,14 @@ fn render_header_astro_component(header_html: &str, enable_dynamic_menu: bool, c
         ));
     }
 
+    let uikit2_dropdown = detect_uikit2_dropdown_config(header_html);
+
     if desktop_blocks.len() == 1 {
         let (_, open_end, close_start, _) = desktop_blocks[0];
         replacements.push((
             open_end,
             close_start,
-            render_desktop_menu_loop_jsx("menuItems"),
+            render_desktop_menu_loop_jsx("menuItems", uikit2_dropdown.as_deref()),
         ));
     } else if desktop_blocks.len() >= 2 {
         // Split-logo navbar (e.g. Zeta Effe): balance items across left and right nav lists.
@@ -1761,12 +1765,12 @@ fn render_header_astro_component(header_html: &str, enable_dynamic_menu: bool, c
         replacements.push((
             l_open_end,
             l_close_start,
-            render_desktop_menu_loop_jsx("leftMenuItems"),
+            render_desktop_menu_loop_jsx("leftMenuItems", uikit2_dropdown.as_deref()),
         ));
         replacements.push((
             r_open_end,
             r_close_start,
-            render_desktop_menu_loop_jsx("rightMenuItems"),
+            render_desktop_menu_loop_jsx("rightMenuItems", uikit2_dropdown.as_deref()),
         ));
     }
 
@@ -1819,7 +1823,102 @@ fn render_mobile_menu_loop_jsx() -> &'static str {
 "#
 }
 
-fn render_desktop_menu_loop_jsx(items_var: &str) -> String {
+/// Detects UIkit 2 (YOOtheme Warp 7, e.g. `yoo_katana`, `yoo_eat`) navbar dropdown markup and
+/// returns the `data-uk-dropdown` attribute value to preserve on `<li class="uk-parent">`.
+fn detect_uikit2_dropdown_config(header_html: &str) -> Option<String> {
+    let lower = header_html.to_ascii_lowercase();
+    let is_uikit2 = lower.contains("data-uk-dropdown")
+        || lower.contains("uk-dropdown-navbar")
+        || lower.contains("uk-nav-navbar");
+    if !is_uikit2 {
+        return None;
+    }
+
+    let attr_re = Regex::new(r#"(?i)data-uk-dropdown\s*=\s*"([^"]*)""#).unwrap();
+    if let Some(caps) = attr_re.captures(header_html) {
+        return Some(caps[1].to_string());
+    }
+    let single_attr_re = Regex::new(r#"(?i)data-uk-dropdown\s*=\s*'([^']*)'"#).unwrap();
+    if let Some(caps) = single_attr_re.captures(header_html) {
+        return Some(caps[1].to_string());
+    }
+
+    Some("{'preventflip':'y'}".to_string())
+}
+
+fn escape_attr(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn extract_body_class(html: &str) -> Option<String> {
+    let body_re = Regex::new(r#"(?i)<body\b[^>]*\bclass\s*=\s*"([^"]+)""#).unwrap();
+    if let Some(caps) = body_re.captures(html) {
+        let trimmed = caps[1].trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    let body_single_re = Regex::new(r#"(?i)<body\b[^>]*\bclass\s*=\s*'([^']+)'"#).unwrap();
+    if let Some(caps) = body_single_re.captures(html) {
+        let trimmed = caps[1].trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+fn render_desktop_menu_loop_jsx(items_var: &str, uikit2_dropdown: Option<&str>) -> String {
+    if let Some(dropdown_cfg) = uikit2_dropdown {
+        let cfg_lit =
+            serde_json::to_string(dropdown_cfg).unwrap_or_else(|_| "\"\"".to_string());
+        return format!(
+            r#"
+{{{items_var}.map((item: any) => (
+  <li
+    class={{item.children && item.children.length > 0 ? 'uk-parent' : undefined}}
+    data-uk-dropdown={{item.children && item.children.length > 0 ? {cfg_lit} : undefined}}
+    aria-haspopup={{item.children && item.children.length > 0 ? 'true' : undefined}}
+    aria-expanded={{item.children && item.children.length > 0 ? 'false' : undefined}}
+  >
+    <a
+      href={{item.url || '#'}}
+      target={{item.newTab ? '_blank' : undefined}}
+      rel={{item.newTab ? 'noopener noreferrer' : undefined}}
+    >
+      {{item.label}}
+    </a>
+    {{item.children && item.children.length > 0 && (
+      <div class="uk-dropdown uk-dropdown-navbar uk-dropdown-width-1">
+        <div class="uk-grid uk-dropdown-grid">
+          <div class="uk-width-1-1">
+            <ul class="uk-nav uk-nav-navbar">
+              {{item.children.map((child: any) => (
+                <li>
+                  <a
+                    href={{child.url || '#'}}
+                    target={{child.newTab ? '_blank' : undefined}}
+                    rel={{child.newTab ? 'noopener noreferrer' : undefined}}
+                  >
+                    {{child.label}}
+                  </a>
+                </li>
+              ))}}
+            </ul>
+          </div>
+        </div>
+      </div>
+    )}}
+  </li>
+))}}
+"#
+        );
+    }
+
     format!(
         r#"
 {{{items_var}.map((item: any) => (
@@ -1956,14 +2055,19 @@ const linkUrl = (avviso.linkUrl || '').trim();
 fn render_layout_astro(
     default_desc: &str,
     shared_head: &str,
+    body_class: Option<&str>,
     has_tm_page: bool,
     has_home_header: bool,
 ) -> String {
     let desc_lit = serde_json::to_string(default_desc).unwrap_or_else(|_| "\"\"".to_string());
-    let wrapper_open = if has_tm_page {
-        "    <div class=\"tm-page\">"
+    let body_open = match body_class {
+        Some(cls) => format!(r#"  <body class="{}">"#, escape_attr(cls)),
+        None => "  <body>".to_string(),
+    };
+    let (wrapper_open, wrapper_close) = if has_tm_page {
+        ("    <div class=\"tm-page\">\n", "    </div>\n")
     } else {
-        "    <div class=\"site-wrapper\">"
+        ("", "")
     };
     let home_import = if has_home_header {
         "import HeaderHome from '../components/HeaderHome.astro';\n"
@@ -2015,14 +2119,12 @@ const {{
     {shared_head}
     {{extraHead && <Fragment set:html={{extraHead}} />}}
   </head>
-  <body>
-{wrapper_open}
-      {header_render}
+{body_open}
+{wrapper_open}      {header_render}
       <NoticeBanner />
       <slot />
       {{useChrome && <Footer />}}
-    </div>
-  </body>
+{wrapper_close}  </body>
 </html>
 "#
     )
@@ -2971,5 +3073,53 @@ mod tests {
         assert!(astro_hdr.contains("leftMenuItems"));
         assert!(astro_hdr.contains("rightMenuItems"));
         assert!(astro_hdr.contains(r#"<a class="uk-logo" href="/">LOGO</a>"#));
+    }
+
+    #[test]
+    fn preserves_uikit2_warp7_dropdown_markup_and_body_class_in_astro_export() {
+        let header = r#"<header>
+  <nav class="tm-navbar uk-navbar">
+    <div class="uk-navbar-flip">
+      <ul class="uk-navbar-nav uk-hidden-small">
+        <li class="uk-active"><a href="/">Home</a></li>
+        <li class="uk-parent" data-uk-dropdown="{'preventflip':'y'}" aria-haspopup="true" aria-expanded="false">
+          <a href="/vini.html">I nostri Vini</a>
+          <div class="uk-dropdown uk-dropdown-navbar uk-dropdown-width-1">
+            <div class="uk-grid uk-dropdown-grid">
+              <div class="uk-width-1-1">
+                <ul class="uk-nav uk-nav-navbar">
+                  <li><a href="/vini-bianchi.html">Vini Bianchi</a></li>
+                  <li><a href="/vini-rossi.html">Vini Rossi</a></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </div>
+  </nav>
+</header>"#;
+
+        let items = extract_menu_items(header);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].label, "I nostri Vini");
+        assert_eq!(items[1].children.len(), 2);
+
+        let astro_hdr = render_header_astro_component(header, true, "test");
+        assert!(astro_hdr.contains("data-uk-dropdown="));
+        assert!(astro_hdr.contains("{'preventflip':'y'}"));
+        assert!(astro_hdr.contains(r#"class="uk-dropdown uk-dropdown-navbar uk-dropdown-width-1""#));
+        assert!(astro_hdr.contains(r#"class="uk-nav uk-nav-navbar""#));
+        assert!(!astro_hdr.contains("uk-navbar-dropdown"));
+
+        let layout = render_layout_astro(
+            "desc",
+            "",
+            Some("tm-sidebar-b-right tm-fullscreen"),
+            false,
+            false,
+        );
+        assert!(layout.contains(r#"<body class="tm-sidebar-b-right tm-fullscreen">"#));
+        assert!(!layout.contains("site-wrapper"));
     }
 }

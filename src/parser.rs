@@ -182,6 +182,27 @@ pub fn is_joomla_csrf_token_name(name: &str) -> bool {
     name.len() == 32 && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Returns `true` if `name` matches a well-known generic web framework CSRF token field name.
+pub fn is_generic_csrf_token_name(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "_token"
+            | "csrf_token"
+            | "csrftoken"
+            | "csrf"
+            | "_csrf"
+            | "_csrf_token"
+            | "csrfmiddlewaretoken"
+            | "__requestverificationtoken"
+            | "authenticity_token"
+            | "form_token"
+            | "antiforgery"
+            | "_wpnonce"
+            | "xsrf_token"
+            | "_xsrf"
+    )
+}
+
 /// Returns `true` if `<link rel="...">` references a downloadable static asset.
 pub fn is_asset_link_rel(rel: &str) -> bool {
     rel.split_ascii_whitespace().any(|token| {
@@ -228,6 +249,73 @@ pub fn detect_dynamic_patterns(text: &str) -> Vec<&'static str> {
     }
     if lower.contains("task=") && kinds.is_empty() {
         kinds.push("joomla-task-endpoint");
+    }
+
+    kinds
+}
+
+/// Scans a URL, form action, or inline script snippet for generic (CMS-agnostic)
+/// dynamic server-side endpoints that may need attention after static migration.
+pub fn detect_generic_dynamic_patterns(context: &str, text: &str) -> Vec<&'static str> {
+    let lower = text.to_ascii_lowercase();
+    let mut kinds = Vec::new();
+
+    if lower.contains("/api/")
+        || lower.contains("/graphql")
+        || lower.contains("/wp-json/")
+        || lower.contains("admin-ajax.php")
+        || lower.contains("/ajax/")
+    {
+        kinds.push("api-endpoint");
+    }
+
+    if context == "inline-script" {
+        if lower.contains("fetch(")
+            || lower.contains("xmlhttprequest")
+            || lower.contains("$.ajax(")
+            || lower.contains("$.post(")
+            || lower.contains("axios.")
+        {
+            kinds.push("ajax-call");
+        }
+        return kinds;
+    }
+
+    let trimmed = lower.trim();
+    let path_without_frag = trimmed.split('#').next().unwrap_or(trimmed);
+    let path_only = path_without_frag.split('?').next().unwrap_or(path_without_frag);
+    let has_query = path_without_frag.contains('?');
+
+    let has_dynamic_ext = [
+        ".php", ".phtml", ".asp", ".aspx", ".jsp", ".cfm", ".cgi",
+    ]
+    .iter()
+    .any(|ext| path_only.ends_with(ext));
+
+    if context == "form-action" {
+        if has_dynamic_ext {
+            kinds.push("dynamic-form-handler");
+        }
+    } else if has_dynamic_ext && has_query {
+        kinds.push("dynamic-script-query");
+    }
+
+    if path_only.ends_with("/login")
+        || path_only.ends_with("/signin")
+        || path_only.ends_with("/sign-in")
+        || path_only.ends_with("/logout")
+        || path_only.ends_with("/register")
+        || path_only.ends_with("/wp-login.php")
+        || path_only.ends_with("/cart")
+        || path_only.ends_with("/checkout")
+    {
+        kinds.push("auth-or-cart-endpoint");
+    }
+
+    if (path_only.ends_with("/search") && has_query)
+        || (context == "form-action" && path_only.ends_with("/search"))
+    {
+        kinds.push("search-endpoint");
     }
 
     kinds

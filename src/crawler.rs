@@ -9,15 +9,18 @@ use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 use url::Url;
 
-use crate::cli::{Config, LinkMode};
+use crate::cli::{Config, DynamicPageMapping, LinkMode, SiteProfile};
 use crate::downloader::{Downloader, FetchedResource, ResourceKind, save_to_disk};
 use crate::error::{AppError, AppResult};
 use crate::parser::{DynamicFinding, FormFinding};
-use crate::redirects::{RedirectFixSummary, apply_html_redirects};
+use crate::redirects::{RedirectFixSummary, apply_html_redirects_with_mapping};
 use crate::reporter::{MigrationReport, ProgressTracker};
 use crate::rewriter::{CssRewriteContext, HtmlRewriteContext, rewrite_css, rewrite_html};
 use crate::sitemap::load_sitemap_urls;
-use crate::url_utils::{is_excluded, looks_like_asset_path, normalize_url, url_to_local_path};
+use crate::url_utils::{
+    is_excluded, looks_like_asset_path, normalize_url, url_to_local_path,
+    url_to_local_path_with_mapping,
+};
 
 #[derive(Debug, Clone)]
 struct CrawlJob {
@@ -303,11 +306,12 @@ pub async fn crawl_site_with_shutdown(
     // 5. Post-process same-site HTML redirects: rewrite internal links to canonical destinations
     //    and optionally create lightweight redirect stub pages at old URLs.
     if !html_redirects.is_empty() {
-        match apply_html_redirects(
+        match apply_html_redirects_with_mapping(
             &config.output_dir,
             &html_redirects,
             config.link_mode,
             config.create_redirect_stubs,
+            config.dynamic_page_mapping,
         )
         .await
         {
@@ -462,19 +466,21 @@ async fn handle_fetched_resource(
         return;
     }
 
-    let relative_path = match url_to_local_path(&normalized_final, is_html) {
-        Ok(path) => path,
-        Err(err) => {
-            warn!(url = %normalized_final, error = %err, "skipping unsafe local path");
-            summary.broken_links.push(BrokenLinkRecord {
-                url: job.url,
-                status: Some(resource.status),
-                reason: err.to_string(),
-                referrers: Vec::new(),
-            });
-            return;
-        }
-    };
+    let relative_path =
+        match url_to_local_path_with_mapping(&normalized_final, is_html, config.dynamic_page_mapping)
+        {
+            Ok(path) => path,
+            Err(err) => {
+                warn!(url = %normalized_final, error = %err, "skipping unsafe local path");
+                summary.broken_links.push(BrokenLinkRecord {
+                    url: job.url,
+                    status: Some(resource.status),
+                    reason: err.to_string(),
+                    referrers: Vec::new(),
+                });
+                return;
+            }
+        };
 
     if is_html {
         let ctx = HtmlRewriteContext {
@@ -483,6 +489,8 @@ async fn handle_fetched_resource(
             current_doc_path: &relative_path,
             exclude_patterns: &config.exclude_patterns,
             link_mode: config.link_mode,
+            profile: config.profile,
+            dynamic_page_mapping: config.dynamic_page_mapping,
         };
 
         let rewritten = match rewrite_html(&resource.body, &ctx) {
@@ -685,6 +693,8 @@ pub struct AddPagesConfig {
     pub user_agent: String,
     pub delay: std::time::Duration,
     pub create_redirect_stubs: bool,
+    pub default_profile: SiteProfile,
+    pub dynamic_page_mapping_override: Option<DynamicPageMapping>,
 }
 
 /// Record of a page added to an existing static output directory.
@@ -775,6 +785,23 @@ pub async fn add_pages_to_existing_site(
         }
     });
 
+    let profile = existing_report
+        .as_ref()
+        .filter(|r| !r.site_profile.is_empty())
+        .map(|r| SiteProfile::from_report_str(&r.site_profile))
+        .unwrap_or(cfg.default_profile);
+
+    let dynamic_mapping = cfg.dynamic_page_mapping_override.unwrap_or_else(|| {
+        existing_report
+            .as_ref()
+            .filter(|r| !r.dynamic_page_mapping.is_empty())
+            .map(|r| DynamicPageMapping::from_report_str(&r.dynamic_page_mapping))
+            .unwrap_or(match profile {
+                SiteProfile::Generic => DynamicPageMapping::Html,
+                SiteProfile::Joomla => DynamicPageMapping::Preserve,
+            })
+    });
+
     let mut all_redirects: Vec<(Url, Url)> = Vec::new();
     if let Some(ref rep) = existing_report {
         for r in &rep.redirects {
@@ -793,6 +820,12 @@ pub async fn add_pages_to_existing_site(
         .context("URL --add-url non valido")?;
 
     let dl_config = Config {
+        tool_name: match profile {
+            SiteProfile::Generic => "site2static".to_string(),
+            SiteProfile::Joomla => "joomla2static".to_string(),
+        },
+        profile,
+        dynamic_page_mapping: dynamic_mapping,
         start_url: base_url.clone(),
         sitemap_url: None,
         extra_urls: Vec::new(),
@@ -871,7 +904,7 @@ pub async fn add_pages_to_existing_site(
             all_redirects.push((norm_req.clone(), norm_final.clone()));
         }
 
-        let rel_path = match url_to_local_path(&norm_final, is_html) {
+        let rel_path = match url_to_local_path_with_mapping(&norm_final, is_html, dynamic_mapping) {
             Ok(p) => p,
             Err(err) => {
                 summary.failed.push(AddPageFailure {
@@ -889,6 +922,8 @@ pub async fn add_pages_to_existing_site(
                 current_doc_path: &rel_path,
                 exclude_patterns: &cfg.exclude_patterns,
                 link_mode,
+                profile,
+                dynamic_page_mapping: dynamic_mapping,
             };
             let rewritten = match rewrite_html(&resource.body, &ctx) {
                 Ok(out) => out,
@@ -989,11 +1024,12 @@ pub async fn add_pages_to_existing_site(
 
     // 3. Apply known internal redirects so links inside the added page stay 404-free.
     if !all_redirects.is_empty() && !summary.pages_added.is_empty() {
-        match apply_html_redirects(
+        match apply_html_redirects_with_mapping(
             &cfg.output_dir,
             &all_redirects,
             link_mode,
             cfg.create_redirect_stubs,
+            dynamic_mapping,
         )
         .await
         {

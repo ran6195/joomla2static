@@ -1,8 +1,17 @@
 [package]
 name = "joomla2static"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
-description = "CLI tool to crawl a Joomla website and rebuild it as a pure static site"
+default-run = "joomla2static"
+description = "CLI tools (joomla2static & site2static) to crawl websites and rebuild them as pure static sites"
+
+[[bin]]
+name = "joomla2static"
+path = "src/main.rs"
+
+[[bin]]
+name = "site2static"
+path = "src/bin/site2static.rs"
 
 [dependencies]
 anyhow = "1"

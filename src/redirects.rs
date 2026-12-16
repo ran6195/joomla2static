@@ -12,13 +12,14 @@ use lol_html::{HtmlRewriter, Settings, element};
 use tracing::{debug, info, warn};
 use url::Url;
 
-use crate::cli::LinkMode;
+use crate::cli::{DynamicPageMapping, LinkMode};
 use crate::downloader::save_to_disk;
 use crate::error::{AppError, AppResult};
 use crate::parser::decode_html_entities;
 use crate::reporter::MigrationReport;
 use crate::url_utils::{
-    LocalRef, looks_like_asset_path, resolve_local_ref, to_rewritten_url, url_to_local_path,
+    LocalRef, looks_like_asset_path, resolve_local_ref, to_rewritten_url,
+    url_to_local_path_with_mapping,
 };
 
 /// Marker embedded in generated HTML redirect stub files so repeated runs remain idempotent
@@ -47,12 +48,31 @@ pub async fn apply_html_redirects(
     link_mode: LinkMode,
     create_stubs: bool,
 ) -> AppResult<RedirectFixSummary> {
+    apply_html_redirects_with_mapping(
+        output_dir,
+        redirects,
+        link_mode,
+        create_stubs,
+        DynamicPageMapping::Preserve,
+    )
+    .await
+}
+
+/// Variant of [`apply_html_redirects`] honoring a specific [`DynamicPageMapping`]
+/// (e.g. `Html` or `Dir` for `site2static`).
+pub async fn apply_html_redirects_with_mapping(
+    output_dir: &Path,
+    redirects: &[(Url, Url)],
+    link_mode: LinkMode,
+    create_stubs: bool,
+    dynamic_mapping: DynamicPageMapping,
+) -> AppResult<RedirectFixSummary> {
     let mut summary = RedirectFixSummary::default();
     if redirects.is_empty() || !output_dir.is_dir() {
         return Ok(summary);
     }
 
-    let redirect_map = build_html_redirect_map(output_dir, redirects);
+    let redirect_map = build_html_redirect_map_with_mapping(output_dir, redirects, dynamic_mapping);
     if redirect_map.is_empty() {
         return Ok(summary);
     }
@@ -196,9 +216,16 @@ pub async fn fix_redirects_from_report(
         pairs.push((from_url, to_url));
     }
 
-    let summary = apply_html_redirects(output_dir, &pairs, link_mode, create_stubs)
-        .await
-        .with_context(|| {
+    let dynamic_mapping = DynamicPageMapping::from_report_str(&report.dynamic_page_mapping);
+    let summary = apply_html_redirects_with_mapping(
+        output_dir,
+        &pairs,
+        link_mode,
+        create_stubs,
+        dynamic_mapping,
+    )
+    .await
+    .with_context(|| {
             format!(
                 "errore durante la riparazione dei redirect in '{}'",
                 output_dir.display()
@@ -229,9 +256,10 @@ pub fn print_redirect_fix_summary(summary: &RedirectFixSummary, output_dir: &Pat
 
 /// Builds a resolved `from_local_path -> final_local_path` map for internal HTML redirects
 /// whose destination file exists on disk and whose source is not a real non-stub page.
-pub(crate) fn build_html_redirect_map(
+pub(crate) fn build_html_redirect_map_with_mapping(
     output_dir: &Path,
     redirects: &[(Url, Url)],
+    dynamic_mapping: DynamicPageMapping,
 ) -> BTreeMap<PathBuf, PathBuf> {
     let mut raw_map: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
 
@@ -239,10 +267,10 @@ pub(crate) fn build_html_redirect_map(
         if looks_like_asset_path(from_url) || looks_like_asset_path(to_url) {
             continue;
         }
-        let Ok(from_path) = url_to_local_path(from_url, true) else {
+        let Ok(from_path) = url_to_local_path_with_mapping(from_url, true, dynamic_mapping) else {
             continue;
         };
-        let Ok(to_path) = url_to_local_path(to_url, true) else {
+        let Ok(to_path) = url_to_local_path_with_mapping(to_url, true, dynamic_mapping) else {
             continue;
         };
         if from_path == to_path {
